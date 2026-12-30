@@ -58,6 +58,11 @@ export function AddTransactionSheet({
 
   const categories = useCategoryStore((s) => s.categories)
   const fetchCategories = useCategoryStore((s) => s.fetchCategories)
+  // Read once per opening, so the icons don't move while the user is choosing.
+  const [usageCounts, setUsageCounts] = useState(() => {
+    const store = useCategoryStore.getState()
+    return store.categories.length > 0 ? store.usageCounts : null
+  })
   const addTransaction = useTransactionStore((s) => s.addTransaction)
   const updateTransaction = useTransactionStore((s) => s.updateTransaction)
   const createTransfer = useTransactionStore((s) => s.createTransfer)
@@ -66,7 +71,9 @@ export function AddTransactionSheet({
   const fetchAccounts = useAccountStore((s) => s.fetchAccounts)
 
   useEffect(() => {
-    fetchCategories()
+    fetchCategories().then(() =>
+      setUsageCounts((counts) => counts ?? useCategoryStore.getState().usageCounts)
+    )
     fetchAccounts()
   }, [fetchCategories, fetchAccounts])
 
@@ -85,7 +92,12 @@ export function AddTransactionSheet({
     }
   }, [fromAccountId, toAccountId])
 
-  const filteredCategories = categories.filter((c) => c.type === type)
+  // Most used first, by number of transactions. Ties keep their usual order.
+  const filteredCategories = usageCounts
+    ? categories
+        .filter((c) => c.type === type)
+        .sort((a, b) => (usageCounts[b.id] ?? 0) - (usageCounts[a.id] ?? 0))
+    : []
   const amount = parseFloat(amountStr) || 0
   // Shows exactly what was typed, so "12." doesn't read as "12.00".
   const [wholePart, decimalPart] = amountStr.split('.')
@@ -302,7 +314,7 @@ export function AddTransactionSheet({
                 </span>
               </button>
             ))}
-            {filteredCategories.length === 0 && (
+            {usageCounts && filteredCategories.length === 0 && (
               <p className="col-span-4 py-4 text-center text-sm text-textsecondary">
                 No categories yet
               </p>

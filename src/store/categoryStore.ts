@@ -7,7 +7,10 @@ import type { Category, CategoryInput, TransactionType } from '../types'
 
 interface CategoryState {
   categories: Category[]
+  /** Transactions this month, by category id. */
   transactionCounts: Record<string, number>
+  /** Transactions ever recorded, by category id. */
+  usageCounts: Record<string, number>
   isLoading: boolean
   loadError: boolean
   fetchCategories: (type?: TransactionType) => Promise<void>
@@ -19,13 +22,14 @@ interface CategoryState {
 export const useCategoryStore = create<CategoryState>((set, get) => ({
   categories: [],
   transactionCounts: {},
+  usageCounts: {},
   isLoading: false,
   loadError: false,
 
   fetchCategories: async (type) => {
     const userId = useAuthStore.getState().user?.id
     if (!userId) {
-      set({ categories: [], transactionCounts: {} })
+      set({ categories: [], transactionCounts: {}, usageCounts: {} })
       return
     }
 
@@ -39,7 +43,17 @@ export const useCategoryStore = create<CategoryState>((set, get) => ({
 
     if (type) query = query.eq('type', type)
 
-    const { data, error } = await query
+    const [{ data, error }, rows] = await Promise.all([
+      query,
+      fetchAllRows<{ category_id: string; date: string }>((from, to) =>
+        supabase
+          .from('transactions')
+          .select('category_id, date')
+          .eq('user_id', userId)
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
+    ])
     if (error || !data) {
       set({ isLoading: false, loadError: true })
       return
@@ -51,23 +65,24 @@ export const useCategoryStore = create<CategoryState>((set, get) => ({
       now.getFullYear()
     )
 
-    const rows = await fetchAllRows<{ category_id: string }>((from, to) =>
-      supabase
-        .from('transactions')
-        .select('category_id')
-        .eq('user_id', userId)
-        .gte('date', monthStart)
-        .lte('date', monthEnd)
-        .order('id', { ascending: true })
-        .range(from, to)
-    )
-
     const counts: Record<string, number> = {}
+    const usageCounts: Record<string, number> = {}
     for (const t of rows ?? []) {
-      counts[t.category_id] = (counts[t.category_id] ?? 0) + 1
+      usageCounts[t.category_id] = (usageCounts[t.category_id] ?? 0) + 1
+      const date = t.date.slice(0, 10)
+      if (date >= monthStart && date <= monthEnd) {
+        counts[t.category_id] = (counts[t.category_id] ?? 0) + 1
+      }
     }
 
-    set({ categories: data, transactionCounts: counts, isLoading: false, loadError: false })
+    set({
+      categories: data,
+      transactionCounts: counts,
+      // Keep the known order if only the counting failed.
+      usageCounts: rows ? usageCounts : get().usageCounts,
+      isLoading: false,
+      loadError: false,
+    })
   },
 
   addCategory: async (input) => {
