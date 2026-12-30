@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react'
+import type { KeyboardEvent } from 'react'
 import { Trash2 } from 'lucide-react'
 import { formatCurrency, formatDate, formatTime } from '../../lib/formatters'
+import { REVEAL_WIDTH, useSwipeReveal } from '../../hooks/useSwipeReveal'
 import type { TransactionWithCategory } from '../../types'
 
 interface TransactionItemProps {
@@ -12,9 +13,6 @@ interface TransactionItemProps {
   /** Off when the row already sits under a date heading. */
   showDate?: boolean
 }
-
-const REVEAL_WIDTH = 72
-const SWIPE_OPEN_THRESHOLD = REVEAL_WIDTH / 2
 
 export function TransactionItem({
   transaction,
@@ -30,50 +28,23 @@ export function TransactionItem({
   const when = [showDate && formatDate(date), time && formatTime(time)].filter(Boolean).join(' · ')
   const isIncome = type === 'income'
 
-  const [offset, setOffset] = useState(0)
-  const [isOpen, setIsOpen] = useState(false)
-  const touchStartX = useRef<number | null>(null)
-
-  function handleTouchStart(e: React.TouchEvent) {
-    if (!onDelete) return
-    touchStartX.current = e.touches[0].clientX
-  }
-
-  function handleTouchMove(e: React.TouchEvent) {
-    if (!onDelete || touchStartX.current === null) return
-    const delta = e.touches[0].clientX - touchStartX.current
-    const base = isOpen ? -REVEAL_WIDTH : 0
-    const next = Math.min(0, Math.max(-REVEAL_WIDTH, base + delta))
-    setOffset(next)
-  }
-
-  function handleTouchEnd() {
-    if (!onDelete) return
-    if (offset < -SWIPE_OPEN_THRESHOLD) {
-      setOffset(-REVEAL_WIDTH)
-      setIsOpen(true)
-    } else {
-      setOffset(0)
-      setIsOpen(false)
-    }
-    touchStartX.current = null
-  }
+  const swipe = useSwipeReveal(Boolean(onDelete))
+  const isTappable = Boolean(onClick)
 
   function handleRowClick() {
-    if (isOpen) {
-      setOffset(0)
-      setIsOpen(false)
-      return
-    }
-    onClick?.()
+    if (swipe.isOpen) swipe.close()
+    else onClick?.()
   }
 
   return (
     <div className="relative overflow-hidden">
-      {onDelete && (
+      {onDelete && swipe.isRevealed && (
         <button
-          onClick={onDelete}
-          className="absolute inset-y-0 right-0 flex items-center justify-center bg-expense text-white"
+          onClick={() => {
+            swipe.close()
+            onDelete()
+          }}
+          className="absolute inset-y-0 right-0 flex items-center justify-center bg-red-600 text-white"
           style={{ width: REVEAL_WIDTH }}
           aria-label="Delete transaction"
         >
@@ -82,12 +53,20 @@ export function TransactionItem({
       )}
 
       <div
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
+        {...swipe.handlers}
         onClick={handleRowClick}
-        style={{ transform: `translateX(${offset}px)` }}
-        className="relative flex items-center gap-3 bg-card py-3 transition-transform duration-200 ease-out"
+        {...(isTappable && {
+          role: 'button',
+          tabIndex: 0,
+          onKeyDown: (e: KeyboardEvent) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              handleRowClick()
+            }
+          },
+        })}
+        style={{ transform: `translateX(${swipe.offset}px)` }}
+        className="relative flex touch-pan-y items-center gap-3 bg-card py-3 transition-transform duration-200 ease-out"
       >
         <div
           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg"
@@ -104,11 +83,11 @@ export function TransactionItem({
         </div>
 
         <div className="shrink-0 text-right">
-          <p className={`font-medium ${isIncome ? 'text-income' : 'text-expense'}`}>
+          <p className={`whitespace-nowrap font-medium ${isIncome ? 'text-income' : 'text-expense'}`}>
             {isIncome ? '+' : '-'}
             {formatCurrency(amount)}
           </p>
-          <p className="text-xs text-textsecondary/70">
+          <p className="text-xs text-textsecondary">
             {when}
           </p>
         </div>

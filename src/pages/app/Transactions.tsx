@@ -9,13 +9,15 @@ import type { EntryType } from '../../components/transactions/AddTransactionShee
 import { TransactionDetailModal } from '../../components/transactions/TransactionDetailModal'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { CustomRangeModal } from '../../components/ui/CustomRangeModal'
+import { LoadError } from '../../components/ui/LoadError'
 import { Toast, type ToastType } from '../../components/ui/Toast'
 import { useTransactionStore } from '../../store/transactionStore'
 import { useAuthStore } from '../../store/authStore'
-import { formatCurrency } from '../../lib/formatters'
+import { formatCurrency, formatCurrencyShort, formatDate } from '../../lib/formatters'
 import { getPeriodWindow } from '../../lib/transactionPeriods'
 import {
   categoryKey,
+  findTransferPartner,
   groupByCategoryKey,
   groupByDayAndCategory,
   isTransfer,
@@ -163,30 +165,47 @@ export function Transactions() {
     ? `${selectedCategories.map((c) => c.name).join(', ')}: ${selectedTotal}`
     : 'All categories'
 
+  // The list holds whole days, so the other half of a transfer is always in it.
+  const deletePartner = deleteTarget && findTransferPartner(list, deleteTarget)
+  const isDeletingTransfer = deleteTarget !== null && isTransfer(deleteTarget)
+
   async function handleConfirmDelete() {
-    if (!deleteTarget) return
+    if (!deleteTarget || isDeleting) return
     setIsDeleting(true)
     const result = await deleteTransaction(deleteTarget.id)
+    const partnerResult =
+      !result.error && deletePartner ? await deleteTransaction(deletePartner.id) : null
     setIsDeleting(false)
     setDeleteTarget(null)
 
     if (result.error) {
-      setToast({ message: result.error, type: 'error' })
+      setToast({ message: "Couldn't delete it. Try again.", type: 'error' })
       return
     }
-    setToast({ message: 'Transaction deleted', type: 'success' })
+    setSelectedTransaction(null)
+    if (partnerResult?.error) {
+      setToast({
+        message: 'Only one side of the transfer was deleted. Delete the other side too.',
+        type: 'error',
+      })
+      return
+    }
+    setToast({
+      message: isDeletingTransfer ? 'Transfer deleted' : 'Transaction deleted',
+      type: 'success',
+    })
   }
 
   return (
     <div className="relative flex flex-col gap-4 px-4 py-4">
-      <div className="sticky top-14 z-10 -mx-4 flex flex-col gap-2 bg-surface px-4 pb-2 pt-1">
+      <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-10 -mx-4 flex flex-col gap-2 bg-surface px-4 pb-2 pt-1">
         {!searchOpen ? (
           <div className="flex items-center justify-between">
             <h1 className="text-xl font-semibold text-textprimary">Transactions</h1>
-            <div className="flex items-center gap-1">
+            <div className="-mr-2 flex items-center">
               <button
                 onClick={() => setSearchOpen(true)}
-                className="flex h-10 w-10 items-center justify-center rounded-full text-textsecondary"
+                className="flex h-11 w-11 items-center justify-center rounded-full text-textsecondary"
                 aria-label="Search"
               >
                 <Search size={20} />
@@ -194,7 +213,7 @@ export function Transactions() {
               <button
                 onClick={() => setShowCustomModal(true)}
                 aria-pressed={period === 'custom'}
-                className={`flex h-10 w-10 items-center justify-center rounded-full ${
+                className={`flex h-11 w-11 items-center justify-center rounded-full ${
                   period === 'custom' ? 'bg-accent text-white' : 'text-textsecondary'
                 }`}
                 aria-label="Choose dates"
@@ -214,7 +233,8 @@ export function Transactions() {
                 autoFocus
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search transactions"
+                aria-label="Search transactions"
+                placeholder="Search note or category"
                 className="min-h-[44px] w-full rounded-lg border border-border bg-card pl-9 pr-3 text-textprimary placeholder:text-textsecondary"
               />
             </div>
@@ -223,7 +243,7 @@ export function Transactions() {
                 setSearchOpen(false)
                 setSearchQuery('')
               }}
-              className="text-sm text-accent"
+              className="-mr-2 min-h-[44px] px-2 text-sm text-accent"
             >
               Cancel
             </button>
@@ -242,12 +262,7 @@ export function Transactions() {
       </div>
 
       {listError ? (
-        <div className="flex flex-col items-center gap-3 rounded-2xl border border-border bg-card px-4 py-10 text-center">
-          <p className="text-sm text-textsecondary">Couldn't load transactions</p>
-          <button onClick={loadTransactions} className="min-h-[44px] px-4 text-sm text-accent">
-            Try again
-          </button>
-        </div>
+        <LoadError message="Couldn't load your transactions" onRetry={loadTransactions} />
       ) : isAuthLoading || (isListLoading && list.length === 0) ? (
         <div className="flex animate-pulse flex-col gap-4">
           <div className="h-20 rounded-2xl bg-card" />
@@ -256,12 +271,12 @@ export function Transactions() {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-3 gap-2 rounded-2xl border border-border bg-card p-4">
-            <SummaryValue label="Expense" value={formatCurrency(expense)} className="text-expense" />
-            <SummaryValue label="Income" value={formatCurrency(income)} className="text-income" />
+          <div className="grid grid-cols-3 gap-1 rounded-2xl border border-border bg-card px-3 py-4">
+            <SummaryValue label="Expense" value={formatCurrencyShort(expense)} className="text-expense" />
+            <SummaryValue label="Income" value={formatCurrencyShort(income)} className="text-income" />
             <SummaryValue
               label="Left over"
-              value={`${net < 0 ? '-' : ''}${formatCurrency(net)}`}
+              value={`${net < 0 ? '-' : ''}${formatCurrencyShort(net)}`}
               className="text-textprimary"
             />
           </div>
@@ -283,7 +298,7 @@ export function Transactions() {
             <div className="flex min-h-[44px] items-center justify-between gap-3 px-1">
               <div className="min-w-0">
                 <h2 className="text-lg font-semibold text-textprimary">History</h2>
-                <p className="text-sm text-textsecondary">{historySubtitle}</p>
+                <p className="break-words text-sm text-textsecondary">{historySubtitle}</p>
               </div>
               {isFiltered && (
                 <button
@@ -308,14 +323,26 @@ export function Transactions() {
 
             {days.length === 0 && (
               <div className="rounded-2xl border border-border bg-card px-4 py-10 text-center">
-                <p className="text-sm text-textsecondary">No transactions found</p>
+                <p className="break-words text-sm text-textsecondary">
+                  {searchQuery.trim()
+                    ? `No results for "${searchQuery.trim()}" in ${title}`
+                    : `No transactions in ${title}`}
+                </p>
+                {searchQuery.trim() && (
+                  <button
+                    onClick={() => setSearchQuery('')}
+                    className="mt-1 min-h-[44px] px-4 text-sm font-medium text-accent"
+                  >
+                    Clear search
+                  </button>
+                )}
               </div>
             )}
           </div>
         </>
       )}
 
-      <div className="pointer-events-none fixed inset-x-0 bottom-20 z-40 mx-auto flex max-w-[430px] justify-end px-4">
+      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-[430px] justify-end px-4">
         <button
           onClick={() => {
             setEditingTransaction(null)
@@ -346,10 +373,14 @@ export function Transactions() {
             setEditingTransaction(null)
             setPendingType(undefined)
           }}
-          onSaved={() => {
+          onSaved={(date) => {
             loadTransactions()
+            const isVisible = date >= start && date <= end
+            const verb = editingTransaction ? 'Updated' : 'Added'
             setToast({
-              message: editingTransaction ? 'Transaction updated' : 'Transaction added',
+              message: isVisible
+                ? `Transaction ${verb.toLowerCase()}`
+                : `${verb} on ${formatDate(date)}. Change the period to see it.`,
               type: 'success',
             })
           }}
@@ -364,18 +395,21 @@ export function Transactions() {
             setEditingTransaction(selectedTransaction)
             setSelectedTransaction(null)
           }}
-          onDeleted={() => {
-            setSelectedTransaction(null)
-            loadTransactions()
-            setToast({ message: 'Transaction deleted', type: 'success' })
-          }}
+          onDelete={() => setDeleteTarget(selectedTransaction)}
         />
       )}
 
       {deleteTarget && (
         <ConfirmDialog
-          title="Delete transaction?"
-          message="This can't be undone. The linked account balance will be adjusted back."
+          title={isDeletingTransfer ? 'Delete transfer?' : 'Delete transaction?'}
+          message={
+            !isDeletingTransfer
+              ? "This can't be undone. The linked account balance will be adjusted back."
+              : deletePartner
+                ? "Both sides will be deleted and both account balances adjusted back. This can't be undone."
+                : "Only this side will be deleted, because its other side couldn't be matched. Delete the other side yourself. This can't be undone."
+          }
+          isBusy={isDeleting}
           confirmLabel={isDeleting ? 'Deleting…' : 'Delete'}
           onConfirm={handleConfirmDelete}
           onCancel={() => setDeleteTarget(null)}
@@ -399,7 +433,7 @@ function SummaryValue({ label, value, className }: SummaryValueProps) {
   return (
     <div className="min-w-0">
       <p className="text-xs text-textsecondary">{label}</p>
-      <p className={`mt-1 truncate text-sm font-semibold ${className}`}>{value}</p>
+      <p className={`mt-1 text-xs font-semibold tabular-nums tracking-tight [overflow-wrap:anywhere] min-[360px]:text-sm ${className}`}>{value}</p>
     </div>
   )
 }

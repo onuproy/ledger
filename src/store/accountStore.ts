@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
+import { fetchAllRows } from '../lib/fetchAllRows'
 import { useAuthStore } from './authStore'
 import type { Account, AccountInput } from '../types'
 
@@ -7,6 +8,7 @@ interface AccountState {
   accounts: Account[]
   transactionCounts: Record<string, number>
   isLoading: boolean
+  loadError: boolean
   fetchAccounts: () => Promise<void>
   addAccount: (input: AccountInput) => Promise<{ error: string | null }>
   updateAccount: (id: string, input: Partial<AccountInput>) => Promise<{ error: string | null }>
@@ -29,6 +31,7 @@ export const useAccountStore = create<AccountState>((set) => ({
   accounts: [],
   transactionCounts: {},
   isLoading: false,
+  loadError: false,
 
   fetchAccounts: async () => {
     const userId = useAuthStore.getState().user?.id
@@ -47,21 +50,25 @@ export const useAccountStore = create<AccountState>((set) => ({
       .order('name', { ascending: true })
 
     if (error || !data) {
-      set({ isLoading: false })
+      set({ isLoading: false, loadError: true })
       return
     }
 
-    const { data: txData } = await supabase
-      .from('transactions')
-      .select('account_id')
-      .eq('user_id', userId)
+    const rows = await fetchAllRows<{ account_id: string }>((from, to) =>
+      supabase
+        .from('transactions')
+        .select('account_id')
+        .eq('user_id', userId)
+        .order('id', { ascending: true })
+        .range(from, to)
+    )
 
     const counts: Record<string, number> = {}
-    for (const t of (txData ?? []) as { account_id: string }[]) {
+    for (const t of rows ?? []) {
       counts[t.account_id] = (counts[t.account_id] ?? 0) + 1
     }
 
-    set({ accounts: data, transactionCounts: counts, isLoading: false })
+    set({ accounts: data, transactionCounts: counts, isLoading: false, loadError: false })
   },
 
   addAccount: async (input) => {

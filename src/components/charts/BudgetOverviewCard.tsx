@@ -6,8 +6,9 @@ interface BudgetOverviewCardProps {
 }
 
 function progressColorClass(pct: number): string {
-  if (pct > 90) return 'bg-expense'
-  if (pct >= 70) return 'bg-amber'
+  // Same limits as the Budget page.
+  if (pct >= 100) return 'bg-expense'
+  if (pct >= 80) return 'bg-amber'
   return 'bg-income'
 }
 
@@ -23,7 +24,7 @@ export function BudgetOverviewCard({ items }: BudgetOverviewCardProps) {
           return (
             <div
               key={item.category.id}
-              className="min-w-[140px] shrink-0 rounded-2xl border border-border bg-card p-4"
+              className="w-[200px] shrink-0 rounded-2xl border border-border bg-card p-4"
             >
               <div className="flex items-center gap-2">
                 <span className="text-lg">{item.category.icon}</span>

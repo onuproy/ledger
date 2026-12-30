@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Header } from '../../components/layout/Header'
 import { useAccountStore } from '../../store/accountStore'
 import { useAuthStore } from '../../store/authStore'
 import { AccountCard } from '../../components/settings/AccountCard'
 import { AccountSheet } from '../../components/settings/AccountSheet'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { LoadError } from '../../components/ui/LoadError'
 import { Toast, type ToastType } from '../../components/ui/Toast'
 import type { Account } from '../../types'
 
@@ -24,11 +25,18 @@ export function AccountsScreen() {
   const fetchAccounts = useAccountStore((s) => s.fetchAccounts)
   const deleteAccount = useAccountStore((s) => s.deleteAccount)
 
-  useEffect(() => {
-    if (isAuthLoading) return
+  const loadError = useAccountStore((s) => s.loadError)
+
+  const load = useCallback(() => {
     setIsLoading(true)
     fetchAccounts().finally(() => setIsLoading(false))
-  }, [isAuthLoading, userId, fetchAccounts])
+  }, [fetchAccounts])
+
+  useEffect(() => {
+    if (!isAuthLoading) load()
+  }, [isAuthLoading, userId, load])
+
+  const deleteCount = deleteTarget ? (transactionCounts[deleteTarget.id] ?? 0) : 0
 
   async function handleConfirmDelete() {
     if (!deleteTarget) return
@@ -41,6 +49,8 @@ export function AccountsScreen() {
       setToast({ message: result.error, type: 'error' })
       return
     }
+    setShowSheet(false)
+    setEditingAccount(null)
     setToast({ message: 'Account deleted', type: 'success' })
   }
 
@@ -54,6 +64,8 @@ export function AccountsScreen() {
             <div key={i} className="h-20 animate-pulse rounded-2xl bg-card" />
           ))}
         </div>
+      ) : loadError ? (
+        <LoadError message="Couldn't load your accounts" onRetry={load} />
       ) : (
         <>
           <div className="flex flex-col gap-3">
@@ -94,6 +106,7 @@ export function AccountsScreen() {
             setShowSheet(false)
             setEditingAccount(null)
           }}
+          onDelete={editingAccount ? () => setDeleteTarget(editingAccount) : undefined}
           onSaved={() => {
             fetchAccounts()
             setToast({
@@ -107,7 +120,12 @@ export function AccountsScreen() {
       {deleteTarget && (
         <ConfirmDialog
           title="Delete account?"
-          message={`"${deleteTarget.name}" will be permanently removed. This can't be undone.`}
+          message={`"${deleteTarget.name}" will be permanently removed.${
+            deleteCount > 0
+              ? ` ${deleteCount} transaction${deleteCount === 1 ? ' uses' : 's use'} this account.`
+              : ''
+          } This can't be undone.`}
+          isBusy={isDeleting}
           confirmLabel={isDeleting ? 'Deleting…' : 'Delete'}
           onConfirm={handleConfirmDelete}
           onCancel={() => setDeleteTarget(null)}

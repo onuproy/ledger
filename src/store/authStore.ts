@@ -7,7 +7,7 @@ interface AuthState {
   user: User | null
   isLoading: boolean
   setUser: (user: User | null) => void
-  logout: () => Promise<void>
+  logout: () => Promise<{ error: string | null }>
   initialize: () => Promise<void>
 }
 
@@ -31,7 +31,11 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   logout: async () => {
     await supabase.auth.signOut()
+    // Offline, the session can still be there. Then the user isn't signed out.
+    const { data } = await supabase.auth.getSession()
+    if (data.session) return { error: "Couldn't sign out. Check your internet and try again." }
     set({ user: null })
+    return { error: null }
   },
 
   initialize: async () => {

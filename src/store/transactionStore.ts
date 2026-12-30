@@ -32,11 +32,14 @@ interface TransactionState {
   weeklyIncomeExpense: IncomeExpensePoint[]
   period: DashboardPeriod
   isLoading: boolean
+  dashboardError: boolean
   fetchDashboardData: (period: DashboardPeriod, customRange?: DateRange) => Promise<void>
 
   // All-time net balance (income - expense across every transaction ever),
   // independent of the dashboard period filter
-  allTimeBalance: number
+  // null until it has loaded
+  allTimeBalance: number | null
+  balanceError: boolean
   fetchAllTimeBalance: () => Promise<void>
 
   // Transactions screen: every transaction in the chosen date range
@@ -57,7 +60,7 @@ interface TransactionState {
   createTransfer: (input: TransferInput) => Promise<{ error: string | null }>
 
   // Export / Import / Bulk
-  fetchExportTransactions: (filters: ExportFilters) => Promise<TransactionWithCategory[]>
+  fetchExportTransactions: (filters: ExportFilters) => Promise<TransactionWithCategory[] | null>
   importTransactions: (rows: ParsedCsvRow[]) => Promise<{ imported: number; skipped: number }>
   deleteAllTransactions: () => Promise<{ error: string | null }>
 }
@@ -150,15 +153,16 @@ async function findOrCreateCategory(
   name: string,
   type: Transaction['type']
 ): Promise<string | null> {
-  const { data: existing } = await supabase
+  const { data: existing, error: lookupError } = await supabase
     .from('categories')
     .select('id')
     .eq('user_id', userId)
     .eq('type', type)
     .eq('name', name)
-    .maybeSingle()
+    .limit(1)
 
-  if (existing) return existing.id
+  if (lookupError) return null
+  if (existing?.[0]) return existing[0].id
 
   const { data: created, error } = await supabase
     .from('categories')
@@ -186,7 +190,9 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
   weeklyIncomeExpense: groupByWeekOfMonth([]),
   period: 'month',
   isLoading: false,
-  allTimeBalance: 0,
+  dashboardError: false,
+  allTimeBalance: null,
+  balanceError: false,
 
   list: [],
   listRange: null,
@@ -204,6 +210,8 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
         dailyTotals: groupByDay([]),
         weeklyIncomeExpense: groupByWeekOfMonth([]),
         period,
+        isLoading: false,
+        dashboardError: false,
       })
       return
     }
@@ -228,13 +236,14 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
         .gte('date', start)
         .lte('date', end)
         .order('date', { ascending: false })
+        .order('time', { ascending: false, nullsFirst: false })
         .order('id', { ascending: false })
         .range(from, to)
     )
 
     if (request !== latestDashboardRequest) return
     if (!fetched) {
-      set({ isLoading: false })
+      set({ isLoading: false, dashboardError: true })
       return
     }
 
@@ -252,13 +261,14 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
       dailyTotals: groupByDay(counted),
       weeklyIncomeExpense: groupByWeekOfMonth(counted),
       isLoading: false,
+      dashboardError: false,
     })
   },
 
   fetchAllTimeBalance: async () => {
     const userId = useAuthStore.getState().user?.id
     if (!userId) {
-      set({ allTimeBalance: 0 })
+      set({ allTimeBalance: null, balanceError: false })
       return
     }
 
@@ -271,12 +281,15 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
         .range(from, to)
     )
 
-    if (!rows) return
+    if (!rows) {
+      set({ balanceError: true })
+      return
+    }
 
     const totalIncome = rows.filter((t) => t.type === 'income').reduce((sum, t) => sum + t.amount, 0)
     const totalExpense = rows.filter((t) => t.type === 'expense').reduce((sum, t) => sum + t.amount, 0)
 
-    set({ allTimeBalance: totalIncome - totalExpense })
+    set({ allTimeBalance: totalIncome - totalExpense, balanceError: false })
   },
 
   fetchTransactions: async (range) => {
@@ -377,11 +390,19 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
       return { error: fetchError?.message ?? 'Transaction not found' }
     }
 
-    const { error } = await supabase.from('transactions').delete().eq('id', id)
+    const { data: deleted, error } = await supabase
+      .from('transactions')
+      .delete()
+      .eq('id', id)
+      .select('id')
     if (error) return { error: error.message }
 
-    const tx = existing as Transaction
-    await adjustAccountBalance(tx.account_id, -balanceDelta(tx.type, tx.amount))
+    // Nothing comes back when it was already deleted, e.g. by a second tap.
+    // The balance was put back then, so it must not change again.
+    if (deleted && deleted.length > 0) {
+      const tx = existing as Transaction
+      await adjustAccountBalance(tx.account_id, -balanceDelta(tx.type, tx.amount))
+    }
 
     set((state) => ({
       transactions: state.transactions.filter((t) => t.id !== id),
@@ -437,7 +458,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
 
   fetchExportTransactions: async (filters) => {
     const userId = useAuthStore.getState().user?.id
-    if (!userId) return []
+    if (!userId) return null
 
     const range = getRangeForExportPeriod(filters.period, filters.customRange)
 
@@ -458,7 +479,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
         .range(from, to)
     })
 
-    return rows ?? []
+    return rows
   },
 
   importTransactions: async (rows) => {

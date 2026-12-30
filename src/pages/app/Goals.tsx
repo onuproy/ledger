@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { useGoalStore } from '../../store/goalStore'
 import { useAuthStore } from '../../store/authStore'
 import { GoalCard } from '../../components/goals/GoalCard'
 import { GoalSheet } from '../../components/goals/GoalSheet'
 import { AddFundsModal } from '../../components/goals/AddFundsModal'
+import { ActionSheet } from '../../components/ui/ActionSheet'
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { LoadError } from '../../components/ui/LoadError'
 import { ConfettiCelebration } from '../../components/ui/ConfettiCelebration'
 import { Toast, type ToastType } from '../../components/ui/Toast'
 import type { Goal } from '../../types'
@@ -12,6 +15,10 @@ import type { Goal } from '../../types'
 export function Goals() {
   const [showGoalSheet, setShowGoalSheet] = useState(false)
   const [fundsTarget, setFundsTarget] = useState<Goal | null>(null)
+  const [actionTarget, setActionTarget] = useState<Goal | null>(null)
+  const [editingGoal, setEditingGoal] = useState<Goal | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<Goal | null>(null)
+  const [isDeleting, setIsDeleting] = useState(false)
   const [showCompleted, setShowCompleted] = useState(false)
   const [showConfetti, setShowConfetti] = useState(false)
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
@@ -23,11 +30,30 @@ export function Goals() {
   const goals = useGoalStore((s) => s.goals)
   const fetchGoals = useGoalStore((s) => s.fetchGoals)
 
-  useEffect(() => {
-    if (isAuthLoading) return
+  const loadError = useGoalStore((s) => s.loadError)
+  const deleteGoal = useGoalStore((s) => s.deleteGoal)
+
+  const load = useCallback(() => {
     setIsLoading(true)
     fetchGoals().finally(() => setIsLoading(false))
-  }, [isAuthLoading, userId, fetchGoals])
+  }, [fetchGoals])
+
+  useEffect(() => {
+    if (!isAuthLoading) load()
+  }, [isAuthLoading, userId, load])
+
+  async function handleConfirmDelete() {
+    if (!deleteTarget || isDeleting) return
+    setIsDeleting(true)
+    const result = await deleteGoal(deleteTarget.id)
+    setIsDeleting(false)
+    setDeleteTarget(null)
+    setToast(
+      result.error
+        ? { message: "Couldn't delete the goal. Try again.", type: 'error' }
+        : { message: 'Goal deleted', type: 'success' }
+    )
+  }
 
   const activeGoals = goals.filter((g) => !g.is_completed)
   const completedGoals = goals.filter((g) => g.is_completed)
@@ -42,11 +68,13 @@ export function Goals() {
             <div key={i} className="h-32 animate-pulse rounded-2xl bg-card" />
           ))}
         </div>
+      ) : loadError ? (
+        <LoadError message="Couldn't load your goals" onRetry={load} />
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3">
             {activeGoals.map((g) => (
-              <GoalCard key={g.id} goal={g} onClick={() => setFundsTarget(g)} />
+              <GoalCard key={g.id} goal={g} onClick={() => setActionTarget(g)} />
             ))}
           </div>
 
@@ -76,7 +104,7 @@ export function Goals() {
           {showCompleted && (
             <div className="mt-3 grid grid-cols-2 gap-3">
               {completedGoals.map((g) => (
-                <GoalCard key={g.id} goal={g} onClick={() => setFundsTarget(g)} />
+                <GoalCard key={g.id} goal={g} onClick={() => setActionTarget(g)} />
               ))}
             </div>
           )}
@@ -90,13 +118,46 @@ export function Goals() {
         + New Goal
       </button>
 
-      {showGoalSheet && (
+      {actionTarget && (
+        <ActionSheet
+          title={actionTarget.name}
+          options={[
+            ...(actionTarget.is_completed
+              ? []
+              : [{ label: 'Add funds', onClick: () => setFundsTarget(actionTarget) }]),
+            { label: 'Edit', onClick: () => setEditingGoal(actionTarget) },
+            {
+              label: 'Delete',
+              destructive: true,
+              onClick: () => setDeleteTarget(actionTarget),
+            },
+          ]}
+          onClose={() => setActionTarget(null)}
+        />
+      )}
+
+      {(showGoalSheet || editingGoal) && (
         <GoalSheet
-          onClose={() => setShowGoalSheet(false)}
+          goal={editingGoal}
+          onClose={() => {
+            setShowGoalSheet(false)
+            setEditingGoal(null)
+          }}
           onSaved={() => {
             fetchGoals()
-            setToast({ message: 'Goal added', type: 'success' })
+            setToast({ message: editingGoal ? 'Goal updated' : 'Goal added', type: 'success' })
           }}
+        />
+      )}
+
+      {deleteTarget && (
+        <ConfirmDialog
+          title="Delete goal?"
+          message={`"${deleteTarget.name}" will be removed. Money you already added stays recorded as Savings expenses.`}
+          confirmLabel={isDeleting ? 'Deleting…' : 'Delete'}
+          isBusy={isDeleting}
+          onConfirm={handleConfirmDelete}
+          onCancel={() => setDeleteTarget(null)}
         />
       )}
 

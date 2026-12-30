@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import {
   BarChart3,
   ChevronRight,
@@ -21,6 +21,8 @@ import { ProfileAvatar } from '../../components/settings/ProfileAvatar'
 import { PinSetupModal } from '../../components/settings/PinSetupModal'
 import { PrivacyPolicyModal } from '../../components/settings/PrivacyPolicyModal'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { SegmentedControl } from '../../components/ui/SegmentedControl'
+import { Switch } from '../../components/ui/Switch'
 import { Toast, type ToastType } from '../../components/ui/Toast'
 import { useProfileStore } from '../../store/profileStore'
 import { useUiStore } from '../../store/uiStore'
@@ -28,6 +30,7 @@ import { useAuthStore } from '../../store/authStore'
 import { useTransactionStore } from '../../store/transactionStore'
 import { useTranslation } from '../../lib/i18n'
 import { isWebAuthnSupported, enrollBiometric } from '../../lib/webauthn'
+import { version } from '../../../package.json'
 import { parseTransactionsCsv } from '../../lib/csv'
 
 const SUPPORT_EMAIL = 'anupme01@gmail.com'
@@ -45,25 +48,6 @@ const CURRENCIES = [
   { code: 'GBP', label: '£ GBP' },
   { code: 'JPY', label: '¥ JPY' },
 ]
-
-function ToggleSwitch({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <button
-      onClick={() => onChange(!checked)}
-      role="switch"
-      aria-checked={checked}
-      className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${
-        checked ? 'bg-accent' : 'bg-border'
-      }`}
-    >
-      <span
-        className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-transform ${
-          checked ? 'translate-x-6' : 'translate-x-1'
-        }`}
-      />
-    </button>
-  )
-}
 
 function SettingsSection({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -113,7 +97,6 @@ function SettingsRow({
 
 export function Settings() {
   const t = useTranslation()
-  const navigate = useNavigate()
   const logout = useAuthStore((s) => s.logout)
 
   const profileName = useProfileStore((s) => s.name)
@@ -143,6 +126,8 @@ export function Settings() {
   const [showPinSetup, setShowPinSetup] = useState(false)
   const [showPrivacyPolicy, setShowPrivacyPolicy] = useState(false)
   const [showClearConfirm, setShowClearConfirm] = useState(false)
+  const [isSigningOut, setIsSigningOut] = useState(false)
+  const [isImporting, setIsImporting] = useState(false)
   const [isClearing, setIsClearing] = useState(false)
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -216,10 +201,16 @@ export function Settings() {
       return
     }
 
+    setIsImporting(true)
     const result = await importTransactions(rows)
+    setIsImporting(false)
     setToast({
-      message: `Imported ${result.imported}, skipped ${result.skipped}`,
-      type: result.imported > 0 ? 'success' : 'error',
+      message:
+        `Imported ${result.imported}.` +
+        (result.skipped > 0
+          ? ` Skipped ${result.skipped}: the category or account isn't in Ledger, or saving failed.`
+          : ''),
+      type: result.skipped > 0 ? 'error' : 'success',
     })
   }
 
@@ -232,8 +223,15 @@ export function Settings() {
   }
 
   async function handleLogout() {
-    await logout()
-    navigate('/login')
+    setIsSigningOut(true)
+    const { error } = await logout()
+    if (error) {
+      setIsSigningOut(false)
+      setToast({ message: error, type: 'error' })
+      return
+    }
+    // A full load, so nothing of this account stays in memory.
+    window.location.replace('/login')
   }
 
   return (
@@ -241,7 +239,7 @@ export function Settings() {
       <h1 className="text-xl font-semibold text-textprimary">{t('settings')}</h1>
 
       <SettingsSection title={t('profile')}>
-        <div className="flex items-center gap-4 px-4 py-4">
+        <div className="flex items-center gap-3 px-4 py-4">
           <ProfileAvatar
             name={profileName}
             avatarColor={avatarColor}
@@ -254,9 +252,10 @@ export function Settings() {
           </div>
           <button
             onClick={() => setShowEditProfile(true)}
-            className="shrink-0 rounded-full border border-accent/50 px-3 py-1.5 text-xs font-medium text-accent"
+            aria-label="Edit profile"
+            className="min-h-[44px] shrink-0 rounded-full border border-accent/50 px-4 text-sm font-medium text-accent"
           >
-            Edit Profile
+            Edit
           </button>
         </div>
       </SettingsSection>
@@ -275,6 +274,7 @@ export function Settings() {
         <div className="px-4 py-3">
           <p className="mb-2 text-sm text-textsecondary">Currency</p>
           <select
+            aria-label="Currency"
             value={currency}
             onChange={(e) => handleCurrencyChange(e.target.value)}
             className="min-h-[44px] w-full rounded-lg border border-border bg-surface px-3 text-textprimary"
@@ -289,70 +289,43 @@ export function Settings() {
 
         <div className="px-4 py-3">
           <p className="mb-2 text-sm text-textsecondary">Language</p>
-          <div className="flex rounded-full bg-surface p-1">
-            <button
-              onClick={() => handleLanguageChange('en')}
-              className={`min-h-[36px] flex-1 rounded-full text-sm font-medium ${
-                language === 'en' ? 'bg-accent text-white' : 'text-textsecondary'
-              }`}
-            >
-              English
-            </button>
-            <button
-              onClick={() => handleLanguageChange('bn')}
-              className={`min-h-[36px] flex-1 rounded-full text-sm font-medium ${
-                language === 'bn' ? 'bg-accent text-white' : 'text-textsecondary'
-              }`}
-            >
-              বাংলা
-            </button>
-          </div>
+          <SegmentedControl
+            label="Language"
+            options={[
+              { value: 'en', label: 'English' },
+              { value: 'bn', label: 'বাংলা' },
+            ]}
+            value={language === 'bn' ? 'bn' : 'en'}
+            onChange={handleLanguageChange}
+          />
         </div>
 
         <div className="px-4 py-3">
           <p className="mb-2 text-sm text-textsecondary">Number format</p>
-          <div className="flex rounded-full bg-surface p-1">
-            <button
-              onClick={() => setNumberFormat('bd')}
-              className={`min-h-[36px] flex-1 rounded-full text-sm font-medium ${
-                numberFormat === 'bd' ? 'bg-accent text-white' : 'text-textsecondary'
-              }`}
-            >
-              1,00,000
-            </button>
-            <button
-              onClick={() => setNumberFormat('international')}
-              className={`min-h-[36px] flex-1 rounded-full text-sm font-medium ${
-                numberFormat === 'international' ? 'bg-accent text-white' : 'text-textsecondary'
-              }`}
-            >
-              100,000
-            </button>
-          </div>
+          <SegmentedControl
+            label="Number format"
+            options={[
+              { value: 'bd', label: '1,00,000' },
+              { value: 'international', label: '100,000' },
+            ]}
+            value={numberFormat}
+            onChange={setNumberFormat}
+          />
         </div>
       </SettingsSection>
 
       <SettingsSection title={t('appearance')}>
         <div className="px-4 py-3">
           <p className="mb-2 text-sm text-textsecondary">Theme</p>
-          <div className="flex rounded-full bg-surface p-1">
-            <button
-              onClick={() => setTheme('dark')}
-              className={`min-h-[36px] flex-1 rounded-full text-sm font-medium ${
-                theme === 'dark' ? 'bg-accent text-white' : 'text-textsecondary'
-              }`}
-            >
-              Dark
-            </button>
-            <button
-              onClick={() => setTheme('light')}
-              className={`min-h-[36px] flex-1 rounded-full text-sm font-medium ${
-                theme === 'light' ? 'bg-accent text-white' : 'text-textsecondary'
-              }`}
-            >
-              Light
-            </button>
-          </div>
+          <SegmentedControl
+            label="Theme"
+            options={[
+              { value: 'dark', label: 'Dark' },
+              { value: 'light', label: 'Light' },
+            ]}
+            value={theme}
+            onChange={setTheme}
+          />
         </div>
       </SettingsSection>
 
@@ -361,13 +334,14 @@ export function Settings() {
           icon={pinEnabled ? Shield : ShieldOff}
           label="PIN Lock"
           description={pinEnabled ? 'Require a PIN to open Ledger' : 'Off'}
-          control={<ToggleSwitch checked={pinEnabled} onChange={handlePinToggle} />}
+          control={<Switch label="PIN Lock" checked={pinEnabled} onChange={handlePinToggle} />}
         />
 
         {pinEnabled && (
           <div className="px-4 py-3">
             <p className="mb-2 text-sm text-textsecondary">Auto-lock after</p>
             <select
+              aria-label="Auto-lock after"
               value={autoLock}
               onChange={(e) => setAutoLock(e.target.value as typeof autoLock)}
               className="min-h-[44px] w-full rounded-lg border border-border bg-surface px-3 text-textprimary"
@@ -385,7 +359,13 @@ export function Settings() {
             icon={Fingerprint}
             label="Use fingerprint"
             description="Unlock with your device biometrics"
-            control={<ToggleSwitch checked={biometricEnabled} onChange={handleBiometricToggle} />}
+            control={
+              <Switch
+                label="Use fingerprint"
+                checked={biometricEnabled}
+                onChange={handleBiometricToggle}
+              />
+            }
           />
         )}
       </SettingsSection>
@@ -400,7 +380,12 @@ export function Settings() {
           <ChevronRight size={18} className="text-textsecondary" />
         </Link>
 
-        <SettingsRow icon={Upload} label="Import CSV" onClick={handleImportClick} />
+        <SettingsRow
+          icon={Upload}
+          label="Import CSV"
+          description={isImporting ? 'Importing… keep this page open' : undefined}
+          onClick={isImporting ? undefined : handleImportClick}
+        />
         <input
           ref={fileInputRef}
           type="file"
@@ -414,7 +399,7 @@ export function Settings() {
           className="flex min-h-[56px] w-full items-center gap-3 px-4 py-3 text-left text-expense"
         >
           <Trash2 size={18} className="shrink-0" />
-          <span className="flex-1 font-medium">Clear All Data</span>
+          <span className="flex-1 font-medium">Delete all transactions</span>
         </button>
       </SettingsSection>
 
@@ -426,14 +411,15 @@ export function Settings() {
 
       <button
         onClick={handleLogout}
-        className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 p-4 font-semibold text-red-400"
+        disabled={isSigningOut}
+        className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 p-4 font-semibold text-expense disabled:opacity-60"
       >
         <LogOut size={18} /> Sign Out
       </button>
 
       <div className="py-6 text-center">
         <p className="text-xs text-textsecondary">Ledger</p>
-        <p className="text-xs text-textsecondary">Version 0.3.0</p>
+        <p className="text-xs text-textsecondary">Version {version}</p>
         <p className="mt-1 text-xs text-textsecondary">© 2026 Onup Roy</p>
       </div>
 
@@ -457,9 +443,10 @@ export function Settings() {
 
       {showClearConfirm && (
         <ConfirmDialog
-          title="Clear all data?"
-          message="This permanently deletes every transaction. This can't be undone."
-          confirmLabel={isClearing ? 'Deleting…' : 'Delete Everything'}
+          title="Delete all transactions?"
+          message="Every transaction will be deleted for good. Accounts and their balances, budgets, goals and categories stay as they are. This can't be undone."
+          isBusy={isClearing}
+          confirmLabel={isClearing ? 'Deleting…' : 'Delete all'}
           onConfirm={handleClearAll}
           onCancel={() => setShowClearConfirm(false)}
         />

@@ -15,7 +15,9 @@ export function ForgotPasswordScreen() {
     setIsSubmitting(true)
     setError(null)
 
-    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email)
+    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/reset-password`,
+    })
 
     setIsSubmitting(false)
 
@@ -37,7 +39,7 @@ export function ForgotPasswordScreen() {
       {submitted ? (
         <div className="rounded-lg border border-income/30 bg-income/10 px-4 py-4 text-center">
           <p className="font-medium text-income">Check your email</p>
-          <p className="mt-1 text-sm text-textsecondary">
+          <p className="mt-1 break-words text-sm text-textsecondary">
             We sent a password reset link to {email}
           </p>
         </div>
@@ -45,6 +47,8 @@ export function ForgotPasswordScreen() {
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <input
             type="email"
+            autoComplete="email"
+            aria-label="Email"
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -63,7 +67,7 @@ export function ForgotPasswordScreen() {
       )}
 
       <p className="text-center text-sm text-textsecondary">
-        <Link to="/login" className="text-accent">
+        <Link to="/login" className="inline-flex min-h-[44px] items-center px-1 text-accent">
           Back to login
         </Link>
       </p>

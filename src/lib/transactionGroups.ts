@@ -10,6 +10,27 @@ export function isTransfer(t: TransactionWithCategory): boolean {
   return t.category?.name === TRANSFER_NAME && t.note === TRANSFER_NAME
 }
 
+/**
+ * The other half of a transfer. Null when it can't be told apart with
+ * certainty, e.g. two transfers of the same amount in the same minute.
+ */
+export function findTransferPartner(
+  transactions: TransactionWithCategory[],
+  t: TransactionWithCategory
+): TransactionWithCategory | null {
+  if (!isTransfer(t)) return null
+  const sameTransfer = transactions.filter(
+    (o) =>
+      isTransfer(o) &&
+      o.amount === t.amount &&
+      o.time === t.time &&
+      o.date.slice(0, 10) === t.date.slice(0, 10)
+  )
+  const partners = sameTransfer.filter((o) => o.type !== t.type)
+  const isUnique = partners.length === 1 && sameTransfer.length === 2
+  return isUnique && partners[0].account_id !== t.account_id ? partners[0] : null
+}
+
 export interface CategoryTotal {
   key: string
   name: string

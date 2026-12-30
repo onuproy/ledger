@@ -15,13 +15,13 @@ export function Header({ title, backTo, action }: HeaderProps) {
     <div className="flex items-center justify-between">
       <button
         onClick={() => navigate(backTo)}
-        className="flex h-10 w-10 items-center justify-center rounded-full text-textsecondary hover:text-textprimary"
+        className="-ml-2 flex h-11 w-11 items-center justify-center rounded-full text-textsecondary hover:text-textprimary"
         aria-label="Back"
       >
         <ArrowLeft size={20} />
       </button>
       <h1 className="flex-1 text-center text-xl font-semibold text-textprimary">{title}</h1>
-      <div className="flex h-10 w-10 items-center justify-center">{action}</div>
+      <div className="-mr-2 flex h-11 w-11 items-center justify-center">{action}</div>
     </div>
   )
 }

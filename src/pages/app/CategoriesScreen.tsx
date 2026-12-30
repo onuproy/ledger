@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Lock } from 'lucide-react'
 import { Header } from '../../components/layout/Header'
 import { useCategoryStore } from '../../store/categoryStore'
@@ -6,6 +6,8 @@ import { useAuthStore } from '../../store/authStore'
 import { CategorySheet } from '../../components/settings/CategorySheet'
 import { ActionSheet } from '../../components/ui/ActionSheet'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { LoadError } from '../../components/ui/LoadError'
+import { SegmentedControl } from '../../components/ui/SegmentedControl'
 import { Toast, type ToastType } from '../../components/ui/Toast'
 import type { Category, TransactionType } from '../../types'
 
@@ -27,14 +29,19 @@ export function CategoriesScreen() {
   const fetchCategories = useCategoryStore((s) => s.fetchCategories)
   const deleteCategory = useCategoryStore((s) => s.deleteCategory)
 
+  const loadError = useCategoryStore((s) => s.loadError)
+
+  const load = useCallback(() => {
+    setIsLoading(true)
+    fetchCategories().finally(() => setIsLoading(false))
+  }, [fetchCategories])
+
   useEffect(() => {
     // Wait for auth to resolve — on a hard reload, authStore.initialize()
     // hasn't finished yet, so fetching immediately would read a
     // not-yet-populated user id and silently return no categories.
-    if (isAuthLoading) return
-    setIsLoading(true)
-    fetchCategories().finally(() => setIsLoading(false))
-  }, [isAuthLoading, userId, fetchCategories])
+    if (!isAuthLoading) load()
+  }, [isAuthLoading, userId, load])
 
   const filtered = categories.filter((c) => c.type === activeTab)
 
@@ -64,24 +71,16 @@ export function CategoriesScreen() {
     <div className="flex flex-col gap-4 px-4 py-4">
       <Header title="Categories" backTo="/settings" />
 
-      <div className="flex rounded-full bg-card p-1">
-        <button
-          onClick={() => setActiveTab('expense')}
-          className={`min-h-[40px] flex-1 rounded-full text-sm font-medium ${
-            activeTab === 'expense' ? 'bg-accent text-white' : 'text-textsecondary'
-          }`}
-        >
-          Expense
-        </button>
-        <button
-          onClick={() => setActiveTab('income')}
-          className={`min-h-[40px] flex-1 rounded-full text-sm font-medium ${
-            activeTab === 'income' ? 'bg-accent text-white' : 'text-textsecondary'
-          }`}
-        >
-          Income
-        </button>
-      </div>
+      <SegmentedControl
+        label="Type"
+        options={[
+          { value: 'expense', label: 'Expense' },
+          { value: 'income', label: 'Income' },
+        ]}
+        value={activeTab}
+        onChange={setActiveTab}
+        onPage
+      />
 
       {isAuthLoading || isLoading ? (
         <div className="grid grid-cols-2 gap-3">
@@ -89,6 +88,8 @@ export function CategoriesScreen() {
             <div key={i} className="h-32 animate-pulse rounded-2xl bg-card" />
           ))}
         </div>
+      ) : loadError ? (
+        <LoadError message="Couldn't load your categories" onRetry={load} />
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3">
@@ -107,7 +108,7 @@ export function CategoriesScreen() {
                     {cat.icon}
                   </div>
                   <div className="min-w-0 w-full">
-                    <p className="truncate font-medium text-textprimary">{cat.name}</p>
+                    <p className="line-clamp-2 break-words font-medium leading-tight text-textprimary">{cat.name}</p>
                     <p className="text-xs text-textsecondary">
                       {count} transaction{count === 1 ? '' : 's'} this month
                     </p>
@@ -158,6 +159,7 @@ export function CategoriesScreen() {
 
       {actionCategory && (
         <ActionSheet
+          title={actionCategory.name}
           options={[
             {
               label: 'Edit',
@@ -179,7 +181,12 @@ export function CategoriesScreen() {
       {deleteTarget && (
         <ConfirmDialog
           title="Delete category?"
-          message={`"${deleteTarget.name}" will be permanently removed.`}
+          message={`"${deleteTarget.name}" will be permanently removed.${
+            transactionCounts[deleteTarget.id]
+              ? ` ${transactionCounts[deleteTarget.id]} of this month's transactions use it.`
+              : ' Older transactions may use it.'
+          } This can't be undone.`}
+          isBusy={isDeleting}
           confirmLabel={isDeleting ? 'Deleting…' : 'Delete'}
           onConfirm={handleConfirmDelete}
           onCancel={() => setDeleteTarget(null)}

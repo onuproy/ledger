@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { X } from 'lucide-react'
 import { useBudgetStore } from '../../store/budgetStore'
-import { Toast } from '../ui/Toast'
+import { PRIMARY_BUTTON, Sheet } from '../ui/Sheet'
 import { formatMonthYear } from '../../lib/formatters'
+import { SegmentedControl } from '../ui/SegmentedControl'
+import { Switch } from '../ui/Switch'
 import type { BudgetPeriod, Category } from '../../types'
 
 interface SetBudgetSheetProps {
@@ -36,9 +37,15 @@ export function SetBudgetSheet({
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const isDirty =
+    amountStr !== (initialAmount !== undefined ? String(initialAmount) : '') ||
+    period !== (initialPeriod ?? 'monthly') ||
+    isRecurring !== (initialIsRecurring ?? false)
+
   const setBudget = useBudgetStore((s) => s.setBudget)
 
   async function handleSave() {
+    setError(null)
     if (!categoryId) {
       setError('Select a category')
       return
@@ -67,107 +74,68 @@ export function SetBudgetSheet({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60"
-      onClick={onClose}
-    >
-      <div
-        className="relative w-full max-w-sm animate-slide-up rounded-t-2xl bg-card px-5 pb-6 pt-3"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <button
-          onClick={onClose}
-          className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full text-textsecondary hover:bg-surface"
-          aria-label="Close"
-        >
-          <X size={20} />
-        </button>
-
-        <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-border" />
-
-        <h2 className="mb-1 text-lg font-semibold text-textprimary">
-          {isEdit ? 'Edit Budget' : 'Set Budget'}
-        </h2>
-        <p className="mb-4 text-sm text-textsecondary">
-          {formatMonthYear(new Date(year, month - 1, 1))}
-        </p>
-
-        <h3 className="mb-2 text-sm font-medium text-textsecondary">Category</h3>
-        <select
-          value={categoryId}
-          onChange={(e) => setCategoryId(e.target.value)}
-          disabled={isEdit}
-          className="mb-4 min-h-[48px] w-full rounded-lg border border-border bg-surface px-4 py-3 text-textprimary disabled:opacity-60"
-        >
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.icon} {c.name}
-            </option>
-          ))}
-        </select>
-
-        <h3 className="mb-2 text-sm font-medium text-textsecondary">Amount</h3>
-        <input
-          type="number"
-          inputMode="decimal"
-          value={amountStr}
-          onChange={(e) => setAmountStr(e.target.value)}
-          placeholder="0.00"
-          className="mb-4 min-h-[48px] w-full rounded-lg border border-border bg-surface px-4 py-3 text-textprimary placeholder:text-textsecondary"
-        />
-
-        <h3 className="mb-2 text-sm font-medium text-textsecondary">Period</h3>
-        <div className="mb-5 flex rounded-full bg-surface p-1">
-          <button
-            onClick={() => setPeriod('monthly')}
-            className={`min-h-[40px] flex-1 rounded-full text-sm font-medium ${
-              period === 'monthly' ? 'bg-accent text-white' : 'text-textsecondary'
-            }`}
-          >
-            Monthly
-          </button>
-          <button
-            onClick={() => setPeriod('weekly')}
-            className={`min-h-[40px] flex-1 rounded-full text-sm font-medium ${
-              period === 'weekly' ? 'bg-accent text-white' : 'text-textsecondary'
-            }`}
-          >
-            Weekly
-          </button>
-        </div>
-
-        <div className="mb-5 flex min-h-[48px] items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3">
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-textprimary">🔁 Repeat every month</p>
-            <p className="text-xs text-textsecondary">Auto-applies to upcoming months</p>
-          </div>
-          <button
-            onClick={() => setIsRecurring((v) => !v)}
-            role="switch"
-            aria-checked={isRecurring}
-            aria-label="Repeat every month"
-            className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${
-              isRecurring ? 'bg-accent' : 'bg-border'
-            }`}
-          >
-            <span
-              className={`absolute left-1 top-1 h-5 w-5 rounded-full transition-transform ${
-                isRecurring ? 'translate-x-5 bg-white' : 'translate-x-0 bg-textsecondary'
-              }`}
-            />
-          </button>
-        </div>
-
-        <button
-          onClick={handleSave}
-          disabled={isSaving}
-          className="min-h-[48px] w-full rounded-lg bg-accent py-3 font-medium text-white hover:bg-accent-hover disabled:opacity-60"
-        >
+    <Sheet
+      title={isEdit ? 'Edit Budget' : 'Set Budget'}
+      onClose={onClose}
+      isDirty={isDirty}
+      isBusy={isSaving}
+      error={error}
+      footer={
+        <button onClick={handleSave} disabled={isSaving} className={PRIMARY_BUTTON}>
           {isSaving ? 'Saving…' : 'Save'}
         </button>
+      }
+    >
+      <p className="mb-4 text-sm text-textsecondary">
+        {formatMonthYear(new Date(year, month - 1, 1))}
+      </p>
+
+      <h3 className="mb-2 text-sm font-medium text-textsecondary">Category</h3>
+      <select
+        aria-label="Category"
+        value={categoryId}
+        onChange={(e) => setCategoryId(e.target.value)}
+        disabled={isEdit}
+        className="mb-4 min-h-[48px] w-full rounded-lg border border-border bg-surface px-4 py-3 text-textprimary disabled:opacity-60"
+      >
+        {categories.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.icon} {c.name}
+          </option>
+        ))}
+      </select>
+
+      <h3 className="mb-2 text-sm font-medium text-textsecondary">Amount</h3>
+      <input
+        aria-label="Amount"
+        type="number"
+        inputMode="decimal"
+        value={amountStr}
+        onChange={(e) => setAmountStr(e.target.value)}
+        placeholder="0.00"
+        className="mb-4 min-h-[48px] w-full rounded-lg border border-border bg-surface px-4 py-3 text-textprimary placeholder:text-textsecondary"
+      />
+
+      <h3 className="mb-2 text-sm font-medium text-textsecondary">Period</h3>
+      <div className="mb-5">
+        <SegmentedControl
+          label="Period"
+          options={[
+            { value: 'monthly', label: 'Monthly' },
+            { value: 'weekly', label: 'Weekly' },
+          ]}
+          value={period}
+          onChange={setPeriod}
+        />
       </div>
 
-      {error && <Toast message={error} type="error" onDismiss={() => setError(null)} />}
-    </div>
+      <div className="flex min-h-[48px] items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-1.5">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-textprimary">🔁 Repeat every month</p>
+          <p className="text-xs text-textsecondary">Auto-applies to upcoming months</p>
+        </div>
+        <Switch label="Repeat every month" checked={isRecurring} onChange={setIsRecurring} />
+      </div>
+    </Sheet>
   )
 }

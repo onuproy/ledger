@@ -2,26 +2,17 @@ import type { CategoryBreakdown } from '../../store/analyticsStore'
 
 interface CategoryBreakdownListProps {
   items: CategoryBreakdown[]
-  emptyMessage: string
   formatAmount: (n: number) => string
 }
 
-export function CategoryBreakdownList({ items, emptyMessage, formatAmount }: CategoryBreakdownListProps) {
-  if (items.length === 0) {
-    return (
-      <p className="rounded-2xl border border-border bg-card px-4 py-6 text-center text-sm text-textsecondary">
-        {emptyMessage}
-      </p>
-    )
-  }
-
+export function CategoryBreakdownList({ items, formatAmount }: CategoryBreakdownListProps) {
   return (
     <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4">
       {items.map((item) => (
         <div key={item.id} className="flex items-center gap-3">
           <div
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg"
-            style={{ backgroundColor: item.color }}
+            style={{ backgroundColor: `${item.color}26` }}
           >
             {item.icon}
           </div>

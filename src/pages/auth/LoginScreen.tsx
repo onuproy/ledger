@@ -34,7 +34,8 @@ export function LoginScreen() {
   }
 
   async function handleGoogleLogin() {
-    await supabase.auth.signInWithOAuth({ provider: 'google' })
+    const { error: googleError } = await supabase.auth.signInWithOAuth({ provider: 'google' })
+    if (googleError) setError(googleError.message)
   }
 
   return (
@@ -47,6 +48,8 @@ export function LoginScreen() {
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <input
           type="email"
+          autoComplete="email"
+          aria-label="Email"
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
@@ -58,6 +61,8 @@ export function LoginScreen() {
           <input
             type={showPassword ? 'text' : 'password'}
             required
+            autoComplete="current-password"
+            aria-label="Password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Password"
@@ -74,7 +79,7 @@ export function LoginScreen() {
         </div>
 
         <div className="flex justify-end">
-          <Link to="/forgot-password" className="text-sm text-accent">
+          <Link to="/forgot-password" className="-my-3 inline-flex min-h-[44px] items-center text-sm text-accent">
             Forgot password?
           </Link>
         </div>
@@ -105,7 +110,7 @@ export function LoginScreen() {
 
       <p className="text-center text-sm text-textsecondary">
         Don't have an account?{' '}
-        <Link to="/register" className="text-accent">
+        <Link to="/register" className="inline-flex min-h-[44px] items-center px-1 text-accent">
           Register
         </Link>
       </p>

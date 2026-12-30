@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Delete, X } from 'lucide-react'
+import { Delete } from 'lucide-react'
 import { useUiStore } from '../../store/uiStore'
 import { hashPin } from '../../lib/pin'
-import { Toast } from '../ui/Toast'
+import { Sheet } from '../ui/Sheet'
 
 interface PinSetupModalProps {
   onClose: () => void
@@ -25,6 +25,7 @@ export function PinSetupModal({ onClose, onSaved }: PinSetupModalProps) {
     }
     if (key === '') return
 
+    setError(null)
     const next = (digits + key).slice(0, 4)
     setDigits(next)
 
@@ -52,58 +53,45 @@ export function PinSetupModal({ onClose, onSaved }: PinSetupModalProps) {
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60"
-      onClick={onClose}
+    <Sheet
+      title={stage === 'enter' ? 'Set a 4-digit PIN' : 'Confirm your PIN'}
+      onClose={onClose}
     >
-      <div
-        className="relative w-full max-w-sm animate-slide-up rounded-t-2xl bg-card px-5 pb-6 pt-3"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <button
-          onClick={onClose}
-          className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full text-textsecondary hover:bg-surface"
-          aria-label="Close"
+      <div className="mb-5 flex flex-col items-center gap-3 text-center">
+        <p
+          role={error ? 'alert' : undefined}
+          className={`text-sm ${error ? 'font-medium text-expense' : 'text-textsecondary'}`}
         >
-          <X size={20} />
-        </button>
-
-        <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-border" />
-
-        <div className="mb-6 flex flex-col items-center gap-4 text-center">
-          <h2 className="text-lg font-semibold text-textprimary">
-            {stage === 'enter' ? 'Set a 4-digit PIN' : 'Confirm your PIN'}
-          </h2>
-          <div className="flex gap-3">
-            {[0, 1, 2, 3].map((i) => (
-              <div
-                key={i}
-                className={`h-3 w-3 rounded-full ${
-                  i < digits.length ? 'bg-accent' : 'bg-border'
-                }`}
-              />
-            ))}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-3 gap-3">
-          {KEYS.map((key, i) =>
-            key === '' ? (
-              <div key={i} />
-            ) : (
-              <button
-                key={i}
-                onClick={() => handleKey(key)}
-                className="flex h-14 items-center justify-center rounded-full bg-surface text-lg font-medium text-textprimary"
-              >
-                {key === 'del' ? <Delete size={20} /> : key}
-              </button>
-            )
-          )}
+          {error ?? (stage === 'enter' ? "You'll type it to open Ledger" : 'Type the same PIN again')}
+        </p>
+        <div className="flex gap-3">
+          {[0, 1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className={`h-3 w-3 rounded-full ${
+                i < digits.length ? 'bg-accent' : 'bg-border'
+              }`}
+            />
+          ))}
         </div>
       </div>
 
-      {error && <Toast message={error} type="error" onDismiss={() => setError(null)} />}
-    </div>
+      <div className="grid grid-cols-3 gap-3">
+        {KEYS.map((key, i) =>
+          key === '' ? (
+            <div key={i} />
+          ) : (
+            <button
+              key={i}
+              onClick={() => handleKey(key)}
+              aria-label={key === 'del' ? 'Delete last digit' : undefined}
+              className="flex h-14 items-center justify-center rounded-full bg-surface text-lg font-medium text-textprimary"
+            >
+              {key === 'del' ? <Delete size={20} /> : key}
+            </button>
+          )
+        )}
+      </div>
+    </Sheet>
   )
 }

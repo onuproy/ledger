@@ -17,7 +17,7 @@ export function DayHistory({ day, onOpen, onDelete }: DayHistoryProps) {
     <section>
       <div className="mb-1 flex items-center justify-between gap-2 px-1">
         <h3 className="text-sm font-medium text-textsecondary">{formatGroupDate(day.date)}</h3>
-        <div className="flex gap-2 text-sm font-medium">
+        <div className="flex shrink-0 flex-wrap justify-end gap-x-2 whitespace-nowrap text-sm font-medium">
           {day.expense > 0 && (
             <span className="text-expense">-{formatCurrency(day.expense)}</span>
           )}
@@ -76,7 +76,7 @@ function CategoryRow({ group, onOpen, onDelete }: CategoryRowProps) {
             {group.items.length} transactions{notes && ` · ${notes}`}
           </span>
         </span>
-        <span className={`shrink-0 font-medium ${isIncome ? 'text-income' : 'text-expense'}`}>
+        <span className={`shrink-0 whitespace-nowrap font-medium ${isIncome ? 'text-income' : 'text-expense'}`}>
           {isIncome ? '+' : '-'}
           {formatCurrency(group.amount)}
         </span>

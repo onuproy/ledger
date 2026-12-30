@@ -15,12 +15,12 @@ export function BottomNav() {
   const t = useTranslation()
 
   return (
-    <nav className="fixed bottom-0 left-1/2 h-16 w-full max-w-[430px] -translate-x-1/2 bg-card border-t border-border flex items-center justify-around pb-[env(safe-area-inset-bottom)] print:hidden">
+    <nav className="fixed bottom-0 left-1/2 z-10 h-[calc(4rem+env(safe-area-inset-bottom))] w-full max-w-[430px] -translate-x-1/2 bg-card border-t border-border flex items-center justify-around pb-[env(safe-area-inset-bottom)] print:hidden">
       {TABS.map(({ to, labelKey, icon: Icon }) => (
         <NavLink
           key={to}
           to={to}
-          className="flex flex-col items-center justify-center gap-1 min-w-[48px] min-h-[48px]"
+          className="flex flex-col items-center justify-center gap-1 min-w-[56px] min-h-[48px]"
         >
           {({ isActive }) => (
             <>

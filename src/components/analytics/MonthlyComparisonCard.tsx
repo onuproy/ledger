@@ -12,9 +12,11 @@ export function MonthlyComparisonCard({
   lastMonth,
   formatAmount = formatCurrency,
 }: MonthlyComparisonCardProps) {
-  const diff =
-    lastMonth > 0 ? ((thisMonth - lastMonth) / lastMonth) * 100 : thisMonth > 0 ? 100 : 0
-  const isMore = diff >= 0
+  const difference = thisMonth - lastMonth
+  const pct = lastMonth > 0 ? Math.round((Math.abs(difference) / lastMonth) * 100) : null
+  const isMore = difference > 0
+  // A percentage of almost nothing says little, so show the amount instead.
+  const change = pct === null || pct > 999 ? formatAmount(Math.abs(difference)) : `${pct}%`
 
   return (
     <div className="rounded-2xl border border-border bg-card p-4">
@@ -31,14 +33,18 @@ export function MonthlyComparisonCard({
         </div>
       </div>
 
-      <div
-        className={`mt-3 flex items-center gap-1 text-sm font-medium ${
-          isMore ? 'text-expense' : 'text-income'
-        }`}
-      >
-        {isMore ? <ArrowUp size={16} /> : <ArrowDown size={16} />}
-        {Math.abs(Math.round(diff))}% {isMore ? 'more' : 'less'} than last month
-      </div>
+      {difference === 0 ? (
+        <p className="mt-3 text-sm font-medium text-textsecondary">Same as last month</p>
+      ) : (
+        <div
+          className={`mt-3 flex items-center gap-1 text-sm font-medium ${
+            isMore ? 'text-expense' : 'text-income'
+          }`}
+        >
+          {isMore ? <ArrowUp size={16} /> : <ArrowDown size={16} />}
+          {change} {isMore ? 'more' : 'less'} than last month
+        </div>
+      )}
     </div>
   )
 }

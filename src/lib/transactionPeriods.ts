@@ -24,8 +24,8 @@ function addDays(date: Date, days: number): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days)
 }
 
-function rangeText(start: Date, end: Date): string {
-  return `${formatDayMonthShort(start)} – ${formatDayMonthShort(end)}`
+function rangeText(start: Date, end: Date, withYear = false): string {
+  return `${formatDayMonthShort(start, withYear)} – ${formatDayMonthShort(end, withYear)}`
 }
 
 /** The dates a period covers. `offset` steps back in whole periods (0 = current, 1 = the one before). */
@@ -36,18 +36,20 @@ export function getPeriodWindow(
   now: Date = new Date()
 ): PeriodWindow {
   const today = addDays(now, 0)
+  const needsYear = (start: Date, end: Date) =>
+    start.getFullYear() !== today.getFullYear() || end.getFullYear() !== today.getFullYear()
 
   if (period === 'custom' && customRange) {
     const start = parseDateOnly(customRange.start)
     const end = parseDateOnly(customRange.end)
-    return { ...customRange, title: rangeText(start, end), subtitle: 'Custom dates' }
+    return { ...customRange, title: rangeText(start, end, needsYear(start, end)), subtitle: 'Custom dates' }
   }
 
   if (period === '3d' || period === '4d' || period === '7d') {
     const count = DAY_COUNTS[period]
     const end = addDays(today, -offset * count)
     const start = addDays(end, 1 - count)
-    const text = rangeText(start, end)
+    const text = rangeText(start, end, needsYear(start, end))
     return {
       start: toDateOnly(start),
       end: toDateOnly(end),

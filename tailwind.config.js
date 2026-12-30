@@ -4,7 +4,7 @@ export default {
   theme: {
     extend: {
       colors: {
-        accent: '#6366f1',
+        accent: '#5b5ef0',
         'accent-hover': '#818cf8',
         income: '#22c55e',
         expense: '#ef4444',
@@ -18,6 +18,15 @@ export default {
         border: 'rgb(var(--color-border) / <alpha-value>)',
         textprimary: 'rgb(var(--color-text-primary) / <alpha-value>)',
         textsecondary: 'rgb(var(--color-text-secondary) / <alpha-value>)',
+      },
+      // Text needs more contrast than fills, so text-* uses its own shade per theme.
+      textColor: {
+        accent: 'rgb(var(--color-accent-text) / <alpha-value>)',
+        income: 'rgb(var(--color-income-text) / <alpha-value>)',
+        expense: 'rgb(var(--color-expense-text) / <alpha-value>)',
+        amber: 'rgb(var(--color-amber-text) / <alpha-value>)',
+        purple: 'rgb(var(--color-purple-text) / <alpha-value>)',
+        transfer: 'rgb(var(--color-transfer-text) / <alpha-value>)',
       },
       fontFamily: {
         sans: ['Inter', 'sans-serif'],

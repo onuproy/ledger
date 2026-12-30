@@ -23,9 +23,20 @@ export function formatCurrency(amount: number, currency?: string): string {
   return `${symbol}${formatted}`
 }
 
+/** Leaves out ".00" on whole amounts, for places with little room. */
+export function formatCurrencyShort(amount: number): string {
+  const text = formatCurrency(amount)
+  return text.endsWith('.00') ? text.slice(0, -3) : text
+}
+
+/** e.g. "Dec 28", with the year when it isn't the current one. */
 export function formatDate(date: string | Date): string {
-  const d = typeof date === 'string' ? new Date(date) : date
-  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(d)
+  const d = typeof date === 'string' ? parseDateOnly(date) : date
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
+  }).format(d)
 }
 
 export function formatMonthYear(date: string | Date = new Date()): string {
@@ -77,8 +88,12 @@ export function formatTime(time: string): string {
   return `${displayHours}:${String(minutes).padStart(2, '0')} ${period}`
 }
 
-export function formatDayMonthShort(date: Date): string {
-  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(date)
+export function formatDayMonthShort(date: Date, withYear = false): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: withYear ? 'numeric' : undefined,
+  }).format(date)
 }
 
 /** Day heading for a YYYY-MM-DD date, e.g. "Today, 31 Dec" or "Mon, 28 Dec". */

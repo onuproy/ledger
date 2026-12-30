@@ -1,3 +1,5 @@
+import { useModal } from '../../hooks/useModal'
+
 interface RecurringDeleteDialogProps {
   categoryName: string
   isDeleting: boolean
@@ -13,15 +15,28 @@ export function RecurringDeleteDialog({
   onStopRepeating,
   onCancel,
 }: RecurringDeleteDialogProps) {
+  function cancel() {
+    if (!isDeleting) onCancel()
+  }
+
+  const panelRef = useModal(cancel)
+
   return (
     <div
       className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-6"
       onClick={(e) => {
         e.stopPropagation()
-        onCancel()
+        if (e.target === e.currentTarget) cancel()
       }}
     >
-      <div className="w-full max-w-sm rounded-2xl bg-card p-6" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={panelRef}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label="Delete recurring budget"
+        tabIndex={-1}
+        className="w-full max-w-sm rounded-2xl bg-card p-6 outline-none"
+      >
         <h2 className="text-lg font-semibold text-textprimary">🔁 Recurring budget</h2>
         <p className="mt-2 text-sm text-textsecondary">
           The budget for "{categoryName}" repeats every month. What would you like to do?
@@ -38,12 +53,12 @@ export function RecurringDeleteDialog({
           <button
             onClick={onStopRepeating}
             disabled={isDeleting}
-            className="min-h-[48px] w-full rounded-lg bg-expense font-medium text-white disabled:opacity-60"
+            className="min-h-[48px] w-full rounded-lg bg-red-600 font-medium text-white disabled:opacity-60"
           >
             {isDeleting ? 'Deleting…' : 'Stop repeating & delete'}
           </button>
           <button
-            onClick={onCancel}
+            onClick={cancel}
             disabled={isDeleting}
             className="min-h-[48px] w-full rounded-lg text-sm font-medium text-textsecondary disabled:opacity-60"
           >

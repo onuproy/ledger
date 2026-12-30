@@ -1,5 +1,6 @@
 import { Check } from 'lucide-react'
-import { formatCurrency } from '../../lib/formatters'
+import { formatCurrencyShort } from '../../lib/formatters'
+import { parseDateOnly, toDateOnly } from '../../lib/helpers'
 import type { Goal } from '../../types'
 
 interface GoalCardProps {
@@ -8,9 +9,9 @@ interface GoalCardProps {
 }
 
 function daysLeftLabel(deadline: string): string {
-  const today = new Date()
-  const target = new Date(deadline)
-  const diffDays = Math.ceil((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
+  const today = parseDateOnly(toDateOnly(new Date()))
+  const target = parseDateOnly(deadline)
+  const diffDays = Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
 
   if (diffDays < 0) return 'Overdue'
   if (diffDays === 0) return 'Due today'
@@ -24,10 +25,12 @@ export function GoalCard({ goal, onClick }: GoalCardProps) {
   return (
     <button
       onClick={onClick}
-      className={`relative flex flex-col gap-3 overflow-hidden rounded-2xl p-4 text-left text-white ${
-        goal.is_completed ? 'opacity-60' : ''
-      }`}
-      style={{ backgroundImage: `linear-gradient(135deg, ${goal.color}, ${goal.color}99)` }}
+      className="relative flex min-w-0 flex-col gap-3 overflow-hidden rounded-2xl p-4 text-left text-white"
+      // Darkened, so white text stays readable on the light colours too.
+      style={{
+        backgroundColor: goal.color,
+        backgroundImage: 'linear-gradient(135deg, rgb(0 0 0 / 0.42), rgb(0 0 0 / 0.55))',
+      }}
     >
       {goal.is_completed && (
         <div className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-white/20">
@@ -36,17 +39,18 @@ export function GoalCard({ goal, onClick }: GoalCardProps) {
       )}
 
       <span className="text-3xl">{goal.icon}</span>
-      <p className="truncate font-semibold">{goal.name}</p>
+      <p className="w-full truncate font-semibold">{goal.name}</p>
 
       <div className="h-2 w-full rounded-full bg-white/30">
         <div className="h-2 rounded-full bg-white" style={{ width: `${pct}%` }} />
       </div>
 
-      <p className="text-sm text-white/90">
-        {formatCurrency(goal.current_amount)} / {formatCurrency(goal.target_amount)}
-      </p>
+      <div className="[overflow-wrap:anywhere]">
+        <p className="font-semibold">{formatCurrencyShort(goal.current_amount)}</p>
+        <p className="text-xs">of {formatCurrencyShort(goal.target_amount)}</p>
+      </div>
 
-      <p className="text-xs text-white/80">
+      <p className="text-xs">
         {goal.is_completed ? '✅ Completed!' : daysLeftLabel(goal.deadline)}
       </p>
     </button>

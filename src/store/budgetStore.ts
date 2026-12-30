@@ -22,20 +22,52 @@ interface BudgetOverviewState {
   totalBudgeted: number
   totalSpent: number
   isScreenLoading: boolean
+  screenError: boolean
   fetchBudgets: (month: number, year: number) => Promise<void>
   setBudget: (
     input: BudgetInput,
     month: number,
     year: number
   ) => Promise<{ error: string | null }>
-  deleteBudget: (id: string) => Promise<{ error: string | null }>
+  deleteBudget: (budget: Budget) => Promise<{ error: string | null }>
   stopRecurringAndDelete: (budget: Budget) => Promise<{ error: string | null }>
   ensureRecurringBudgets: (month: number, year: number) => Promise<void>
 }
 
-// Tracks which user/month/year combos have already been checked for
-// recurring auto-copy this session, so it only runs once per month visited.
-const ensuredRecurringKeys = new Set<string>()
+// Which user/month/year combos have been checked for recurring auto-copy this
+// session, so it only runs once per month visited. Holds the running copy, so a
+// second visit meanwhile waits for it instead of reading the budgets too early.
+const recurringCopies = new Map<string, Promise<void>>()
+
+// Only the newest request may write its result, so changing month quickly
+// can't leave another month's budgets on screen.
+let latestBudgetsRequest = 0
+
+// "This month only" deletes, kept on this device. Without them the recurring
+// budget would be copied straight back into the month it was deleted from.
+const SKIPPED_KEY = 'ledger:skippedRecurringBudgets'
+
+function readSkipped(): string[] {
+  try {
+    const value = JSON.parse(localStorage.getItem(SKIPPED_KEY) ?? '[]')
+    return Array.isArray(value) ? value : []
+  } catch {
+    return []
+  }
+}
+
+function skipKey(userId: string, categoryId: string, month: number, year: number): string {
+  return `${userId}:${categoryId}:${year}-${month}`
+}
+
+function setSkipped(key: string, skipped: boolean): void {
+  try {
+    const others = readSkipped().filter((k) => k !== key)
+    localStorage.setItem(SKIPPED_KEY, JSON.stringify(skipped ? [...others, key] : others))
+  } catch {
+    // Storage is unavailable (e.g. private browsing): the budget may come back.
+  }
+}
 
 /**
  * Recurring budgets that the given month doesn't have yet: the latest earlier
@@ -48,7 +80,9 @@ function missingRecurringBudgets<T extends Budget>(
   year: number
 ): T[] {
   const latestByCategory = new Map<string, T>()
+  const skipped = new Set(readSkipped())
   for (const b of recurring) {
+    if (skipped.has(skipKey(b.user_id, b.category_id, month, year))) continue
     const isEarlier = b.year < year || (b.year === year && b.month < month)
     if (!isEarlier || existingCategoryIds.has(b.category_id)) continue
     const latest = latestByCategory.get(b.category_id)
@@ -67,6 +101,7 @@ export const useBudgetStore = create<BudgetOverviewState>((set) => ({
   totalBudgeted: 0,
   totalSpent: 0,
   isScreenLoading: false,
+  screenError: false,
 
   fetchBudgetOverview: async () => {
     const userId = useAuthStore.getState().user?.id
@@ -141,9 +176,10 @@ export const useBudgetStore = create<BudgetOverviewState>((set) => ({
   },
 
   fetchBudgets: async (month, year) => {
+    const request = ++latestBudgetsRequest
     const userId = useAuthStore.getState().user?.id
     if (!userId) {
-      set({ items: [], totalBudgeted: 0, totalSpent: 0 })
+      set({ items: [], totalBudgeted: 0, totalSpent: 0, screenError: false })
       return
     }
 
@@ -177,8 +213,9 @@ export const useBudgetStore = create<BudgetOverviewState>((set) => ({
       ),
     ])
 
-    if (categoriesRes.error || !categoriesRes.data) {
-      set({ isScreenLoading: false })
+    if (request !== latestBudgetsRequest) return
+    if (categoriesRes.error || !categoriesRes.data || budgetsRes.error || !transactions) {
+      set({ isScreenLoading: false, screenError: true })
       return
     }
 
@@ -188,7 +225,7 @@ export const useBudgetStore = create<BudgetOverviewState>((set) => ({
     }
 
     const spentByCategory = new Map<string, number>()
-    for (const t of transactions ?? []) {
+    for (const t of transactions) {
       spentByCategory.set(t.category_id, (spentByCategory.get(t.category_id) ?? 0) + t.amount)
     }
 
@@ -201,7 +238,7 @@ export const useBudgetStore = create<BudgetOverviewState>((set) => ({
     const totalBudgeted = items.reduce((sum, i) => sum + (i.budget?.amount ?? 0), 0)
     const totalSpent = items.reduce((sum, i) => sum + (i.budget ? i.spent : 0), 0)
 
-    set({ items, totalBudgeted, totalSpent, isScreenLoading: false })
+    set({ items, totalBudgeted, totalSpent, isScreenLoading: false, screenError: false })
   },
 
   setBudget: async (input, month, year) => {
@@ -236,15 +273,19 @@ export const useBudgetStore = create<BudgetOverviewState>((set) => ({
       year,
     })
     if (error) return { error: error.message }
+    setSkipped(skipKey(userId, input.category_id, month, year), false)
     return { error: null }
   },
 
-  deleteBudget: async (id) => {
+  deleteBudget: async (budget) => {
     const userId = useAuthStore.getState().user?.id
     if (!userId) return { error: 'Not signed in' }
 
-    const { error } = await supabase.from('budgets').delete().eq('id', id)
+    const { error } = await supabase.from('budgets').delete().eq('id', budget.id)
     if (error) return { error: error.message }
+    if (budget.is_recurring) {
+      setSkipped(skipKey(userId, budget.category_id, budget.month, budget.year), true)
+    }
     return { error: null }
   },
 
@@ -278,42 +319,52 @@ export const useBudgetStore = create<BudgetOverviewState>((set) => ({
     if (isFuture) return
 
     const key = `${userId}:${year}-${month}`
-    if (ensuredRecurringKeys.has(key)) return
-    ensuredRecurringKeys.add(key)
+    const running = recurringCopies.get(key)
+    if (running) return running
 
-    const [existingRes, recurringRes] = await Promise.all([
-      supabase
-        .from('budgets')
-        .select('category_id')
-        .eq('user_id', userId)
-        .eq('month', month)
-        .eq('year', year),
-      supabase.from('budgets').select('*').eq('user_id', userId).eq('is_recurring', true),
-    ])
+    const copy = async () => {
+      const [existingRes, recurringRes] = await Promise.all([
+        supabase
+          .from('budgets')
+          .select('category_id')
+          .eq('user_id', userId)
+          .eq('month', month)
+          .eq('year', year),
+        supabase.from('budgets').select('*').eq('user_id', userId).eq('is_recurring', true),
+      ])
 
-    if (existingRes.error || recurringRes.error) return
+      if (existingRes.error || recurringRes.error) {
+        recurringCopies.delete(key)
+        return
+      }
 
-    const existingCategoryIds = new Set(
-      (existingRes.data ?? []).map((b: { category_id: string }) => b.category_id)
-    )
+      const existingCategoryIds = new Set(
+        (existingRes.data ?? []).map((b: { category_id: string }) => b.category_id)
+      )
 
-    const toInsert = missingRecurringBudgets(
-      (recurringRes.data ?? []) as Budget[],
-      existingCategoryIds,
-      month,
-      year
-    ).map((b) => ({
-      user_id: userId,
-      category_id: b.category_id,
-      amount: b.amount,
-      period: b.period,
-      is_recurring: true,
-      month,
-      year,
-    }))
+      const toInsert = missingRecurringBudgets(
+        (recurringRes.data ?? []) as Budget[],
+        existingCategoryIds,
+        month,
+        year
+      ).map((b) => ({
+        user_id: userId,
+        category_id: b.category_id,
+        amount: b.amount,
+        period: b.period,
+        is_recurring: true,
+        month,
+        year,
+      }))
 
-    if (toInsert.length === 0) return
+      if (toInsert.length === 0) return
 
-    await supabase.from('budgets').insert(toInsert)
+      const { error } = await supabase.from('budgets').insert(toInsert)
+      if (error) recurringCopies.delete(key)
+    }
+
+    const promise = copy()
+    recurringCopies.set(key, promise)
+    return promise
   },
 }))

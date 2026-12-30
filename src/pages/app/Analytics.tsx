@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { ArrowDownRight, ArrowUpRight, Percent, PiggyBank } from 'lucide-react'
 import { Header } from '../../components/layout/Header'
 import { IncomeExpenseChart } from '../../components/charts/IncomeExpenseChart'
@@ -7,6 +7,8 @@ import { SpendingTrendChart } from '../../components/charts/SpendingTrendChart'
 import { TopCategoriesList } from '../../components/analytics/TopCategoriesList'
 import { CategoryBreakdownList } from '../../components/analytics/CategoryBreakdownList'
 import { MonthlyComparisonCard } from '../../components/analytics/MonthlyComparisonCard'
+import { LoadError } from '../../components/ui/LoadError'
+import { SegmentedControl } from '../../components/ui/SegmentedControl'
 import { TransactionItem } from '../../components/transactions/TransactionItem'
 import { useAnalyticsStore } from '../../store/analyticsStore'
 import { useAuthStore } from '../../store/authStore'
@@ -22,6 +24,7 @@ const PERIOD_TABS: { value: AnalyticsPeriod; label: string }[] = [
 // Analytics-only compact currency format, e.g. ৳360.7K — kept local so the
 // rest of the app keeps using the full formatCurrency() from formatters.ts.
 const shortAmount = (n: number): string => {
+  if (n < 0) return '-' + shortAmount(-n)
   if (n >= 1000000) return '৳' + (n / 1000000).toFixed(1) + 'M'
   if (n >= 1000) return '৳' + (n / 1000).toFixed(1) + 'K'
   return '৳' + n.toFixed(0)
@@ -45,8 +48,14 @@ export function Analytics() {
   const biggestTransactions = useAnalyticsStore((s) => s.biggestTransactions)
   const thisMonthExpense = useAnalyticsStore((s) => s.thisMonthExpense)
   const lastMonthExpense = useAnalyticsStore((s) => s.lastMonthExpense)
+  const loadError = useAnalyticsStore((s) => s.loadError)
   const fetchAnalytics = useAnalyticsStore((s) => s.fetchAnalytics)
   const fetchMonthlyComparison = useAnalyticsStore((s) => s.fetchMonthlyComparison)
+
+  const load = useCallback(() => {
+    setIsLoading(true)
+    return fetchAnalytics(period)
+  }, [fetchAnalytics, period])
 
   useEffect(() => {
     // Wait for auth to resolve — on a hard reload landing directly on this
@@ -54,9 +63,14 @@ export function Analytics() {
     // immediately would read a not-yet-populated user id and silently
     // show all-zero totals with no retry once auth actually resolves.
     if (isAuthLoading) return
-    setIsLoading(true)
-    fetchAnalytics(period).finally(() => setIsLoading(false))
-  }, [isAuthLoading, userId, period, fetchAnalytics])
+    let isStale = false
+    load().finally(() => {
+      if (!isStale) setIsLoading(false)
+    })
+    return () => {
+      isStale = true
+    }
+  }, [isAuthLoading, userId, load])
 
   useEffect(() => {
     if (isAuthLoading) return
@@ -64,7 +78,7 @@ export function Analytics() {
   }, [isAuthLoading, userId, fetchMonthlyComparison])
 
   const netSavings = totalIncome - totalExpense
-  const savingsRate = totalIncome > 0 ? (netSavings / totalIncome) * 100 : 0
+  const savingsRate = totalIncome > 0 ? `${Math.round((netSavings / totalIncome) * 100)}%` : '–'
   const topFiveCategories = topCategories.slice(0, 5)
   const topFiveTransactions = biggestTransactions.slice(0, 5)
 
@@ -75,31 +89,24 @@ export function Analytics() {
     <div className="flex flex-col gap-4 px-4 py-4">
       <Header title="Analytics" backTo="/settings" />
 
-      <div className="flex rounded-full bg-card p-1">
-        <button
-          onClick={() => setActiveTab('expense')}
-          className={`min-h-[40px] flex-1 rounded-full text-sm font-medium ${
-            activeTab === 'expense' ? 'bg-accent text-white' : 'text-textsecondary'
-          }`}
-        >
-          Expenses
-        </button>
-        <button
-          onClick={() => setActiveTab('income')}
-          className={`min-h-[40px] flex-1 rounded-full text-sm font-medium ${
-            activeTab === 'income' ? 'bg-accent text-white' : 'text-textsecondary'
-          }`}
-        >
-          Income
-        </button>
-      </div>
+      <SegmentedControl
+        label="Type"
+        options={[
+          { value: 'expense', label: 'Expenses' },
+          { value: 'income', label: 'Income' },
+        ]}
+        value={activeTab}
+        onChange={setActiveTab}
+        onPage
+      />
 
-      <div className="flex gap-2 overflow-x-auto">
+      <div className="flex gap-2">
         {PERIOD_TABS.map((tab) => (
           <button
             key={tab.value}
             onClick={() => setPeriod(tab.value)}
-            className={`min-h-[36px] shrink-0 rounded-full px-4 py-1.5 text-sm font-medium ${
+            aria-pressed={period === tab.value}
+            className={`min-h-[44px] flex-1 whitespace-nowrap rounded-full px-1 text-sm font-medium ${
               period === tab.value ? 'bg-accent text-white' : 'bg-card text-textsecondary'
             }`}
           >
@@ -108,7 +115,12 @@ export function Analytics() {
         ))}
       </div>
 
-      {isAuthLoading || isLoading ? (
+      {loadError && !isLoading ? (
+        <LoadError
+          message="Couldn't load your analytics"
+          onRetry={() => load().finally(() => setIsLoading(false))}
+        />
+      ) : isAuthLoading || isLoading ? (
         <>
           <div className="grid grid-cols-2 gap-3">
             {[1, 2, 3, 4].map((i) => (
@@ -138,8 +150,11 @@ export function Analytics() {
             <div className="rounded-xl border border-border bg-card p-4">
               <PiggyBank size={16} className="text-accent" />
               <p className="mt-2 text-xs text-textsecondary">Net Savings</p>
-              <p className="truncate text-lg font-bold text-accent">
-                {netSavings < 0 ? '-' : ''}
+              <p
+                className={`truncate text-lg font-bold ${
+                  netSavings < 0 ? 'text-expense' : 'text-accent'
+                }`}
+              >
                 {shortAmount(netSavings)}
               </p>
             </div>
@@ -147,7 +162,7 @@ export function Analytics() {
               <Percent size={16} className="text-purple" />
               <p className="mt-2 text-xs text-textsecondary">Savings Rate</p>
               <p className="truncate text-lg font-bold text-purple">
-                {Math.round(savingsRate)}%
+                {savingsRate}
               </p>
             </div>
           </div>
@@ -163,13 +178,9 @@ export function Analytics() {
             formatAmount={shortAmount}
           />
 
-          <CategoryBreakdownList
-            items={activeCategoryBreakdown}
-            emptyMessage={
-              activeTab === 'expense' ? 'No expenses this period' : 'No income this period'
-            }
-            formatAmount={shortAmount}
-          />
+          {activeCategoryBreakdown.length > 0 && (
+            <CategoryBreakdownList items={activeCategoryBreakdown} formatAmount={shortAmount} />
+          )}
 
           <SpendingTrendChart data={dailyTotals} formatAmount={shortAmount} />
 

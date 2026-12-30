@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { BrowserRouter, Routes, Route } from 'react-router-dom'
+import { BrowserRouter, Navigate, Routes, Route } from 'react-router-dom'
 import { AppLayout } from './components/layout/AppLayout'
 import { PinGateScreen } from './components/settings/PinGateScreen'
 import { useAuthStore } from './store/authStore'
@@ -10,6 +10,7 @@ import { OnboardingScreen } from './pages/auth/OnboardingScreen'
 import { LoginScreen } from './pages/auth/LoginScreen'
 import { RegisterScreen } from './pages/auth/RegisterScreen'
 import { ForgotPasswordScreen } from './pages/auth/ForgotPasswordScreen'
+import { ResetPasswordScreen } from './pages/auth/ResetPasswordScreen'
 import { Dashboard } from './pages/app/Dashboard'
 import { Transactions } from './pages/app/Transactions'
 import { Budget } from './pages/app/Budget'
@@ -29,10 +30,17 @@ function App() {
   const unlock = useUiStore((s) => s.unlock)
   const lock = useUiStore((s) => s.lock)
 
+  const isAuthLoading = useAuthStore((s) => s.isLoading)
+  const userId = useAuthStore((s) => s.user?.id)
+
   useEffect(() => {
     initialize()
-    fetchProfile()
-  }, [initialize, fetchProfile])
+  }, [initialize])
+
+  // Again after every sign-in, not only when the app opens.
+  useEffect(() => {
+    if (!isAuthLoading) fetchProfile()
+  }, [isAuthLoading, userId, fetchProfile])
 
   useEffect(() => {
     if (!pinEnabled || autoLock === 'never') return
@@ -55,7 +63,8 @@ function App() {
     }
   }, [pinEnabled, autoLock, lock])
 
-  if (pinEnabled && !isUnlocked) {
+  // Signed out there is nothing to protect, and the PIN would block signing in.
+  if (pinEnabled && !isUnlocked && (isAuthLoading || userId)) {
     return <PinGateScreen onUnlock={unlock} />
   }
 
@@ -69,6 +78,8 @@ function App() {
         <Route path="/register" element={<RegisterScreen />} />
         <Route path="/forgot-password" element={<ForgotPasswordScreen />} />
 
+        <Route path="/reset-password" element={<ResetPasswordScreen />} />
+
         <Route element={<AppLayout />}>
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/transactions" element={<Transactions />} />
@@ -80,6 +91,8 @@ function App() {
           <Route path="/analytics" element={<Analytics />} />
           <Route path="/settings/export" element={<ExportScreen />} />
         </Route>
+
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
   )

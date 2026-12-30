@@ -1,4 +1,4 @@
-import { formatCurrency } from '../../lib/formatters'
+import { formatCurrencyShort } from '../../lib/formatters'
 import type { CategoryTotal } from '../../lib/transactionGroups'
 
 interface CategoryTilesProps {
@@ -36,12 +36,12 @@ export function CategoryTiles({ title, items, selectedKeys, onToggle }: Category
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm text-textprimary">{item.name}</span>
                 <span
-                  className={`block truncate text-sm font-semibold ${
+                  className={`block text-[13px] font-semibold tabular-nums tracking-tight [overflow-wrap:anywhere] min-[360px]:text-sm ${
                     item.type === 'income' ? 'text-income' : 'text-textprimary'
                   }`}
                 >
                   {item.type === 'income' ? '+' : ''}
-                  {formatCurrency(item.amount)}
+                  {formatCurrencyShort(item.amount)}
                 </span>
               </span>
             </button>

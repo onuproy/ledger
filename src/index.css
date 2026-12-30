@@ -17,6 +17,12 @@
   --color-border: 31 31 48; /* #1f1f30 */
   --color-text-primary: 241 245 249; /* #f1f5f9 */
   --color-text-secondary: 148 163 184; /* #94a3b8 */
+  --color-accent-text: 129 140 248; /* #818cf8 */
+  --color-income-text: 34 197 94; /* #22c55e */
+  --color-expense-text: 248 113 113; /* #f87171 */
+  --color-amber-text: 245 158 11; /* #f59e0b */
+  --color-purple-text: 192 132 252; /* #c084fc */
+  --color-transfer-text: 96 165 250; /* #60a5fa */
 }
 
 :root[data-theme='light'] {
@@ -25,6 +31,12 @@
   --color-border: 226 232 240; /* #e2e8f0 */
   --color-text-primary: 15 23 42; /* #0f172a */
   --color-text-secondary: 71 85 105; /* #475569 */
+  --color-accent-text: 79 70 229; /* #4f46e5 */
+  --color-income-text: 21 128 61; /* #15803d */
+  --color-expense-text: 200 30 30; /* #c81e1e */
+  --color-amber-text: 161 72 7; /* #a14807 */
+  --color-purple-text: 147 51 234; /* #9333ea */
+  --color-transfer-text: 37 99 235; /* #2563eb */
 }
 
 /* Tells the browser which palette to paint its own native controls with

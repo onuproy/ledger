@@ -43,6 +43,7 @@ interface AnalyticsState {
   thisMonthExpense: number
   lastMonthExpense: number
   isLoading: boolean
+  loadError: boolean
 
   fetchAnalytics: (period: AnalyticsPeriod) => Promise<void>
   fetchMonthlyComparison: () => Promise<void>
@@ -221,6 +222,9 @@ function computeBiggestTransactions(
   return [...transactions].sort((a, b) => b.amount - a.amount).slice(0, limit)
 }
 
+// Only the newest request may write its result.
+let latestAnalyticsRequest = 0
+
 export const useAnalyticsStore = create<AnalyticsState>((set, get) => ({
   period: 'month',
   totalIncome: 0,
@@ -234,8 +238,10 @@ export const useAnalyticsStore = create<AnalyticsState>((set, get) => ({
   thisMonthExpense: 0,
   lastMonthExpense: 0,
   isLoading: false,
+  loadError: false,
 
   fetchAnalytics: async (period) => {
+    const request = ++latestAnalyticsRequest
     const userId = useAuthStore.getState().user?.id
     if (!userId) {
       set({
@@ -269,8 +275,9 @@ export const useAnalyticsStore = create<AnalyticsState>((set, get) => ({
         .range(from, to)
     )
 
+    if (request !== latestAnalyticsRequest) return
     if (!rows) {
-      set({ isLoading: false })
+      set({ isLoading: false, loadError: true })
       return
     }
 
@@ -286,6 +293,7 @@ export const useAnalyticsStore = create<AnalyticsState>((set, get) => ({
       topCategories: computeTopCategories(transactions, COMPUTE_LIMIT),
       biggestTransactions: computeBiggestTransactions(transactions, COMPUTE_LIMIT),
       isLoading: false,
+      loadError: false,
     })
   },
 

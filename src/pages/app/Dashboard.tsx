@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
@@ -15,6 +15,7 @@ import { BudgetAlertCard } from '../../components/charts/BudgetAlertCard'
 import { BudgetOverviewCard } from '../../components/charts/BudgetOverviewCard'
 import { TopCategoriesList } from '../../components/analytics/TopCategoriesList'
 import { TransactionItem } from '../../components/transactions/TransactionItem'
+import { LoadError } from '../../components/ui/LoadError'
 import { CustomRangeModal } from '../../components/ui/CustomRangeModal'
 import { useTransactionStore } from '../../store/transactionStore'
 import { useBudgetStore } from '../../store/budgetStore'
@@ -39,6 +40,9 @@ const TRANSACTIONS_PERIOD: Record<DashboardPeriod, TransactionPeriod> = {
   custom: 'custom',
 }
 
+const SEE_ALL_LINK =
+  '-my-3 inline-flex min-h-[44px] shrink-0 items-center text-sm text-accent'
+
 export function Dashboard() {
   const navigate = useNavigate()
   const [selectedPeriod, setSelectedPeriod] = useState<DashboardPeriod>('month')
@@ -55,10 +59,23 @@ export function Dashboard() {
     expense,
     weeklyIncomeExpense,
     allTimeBalance,
+    isLoading,
+    dashboardError,
+    balanceError,
     fetchDashboardData,
     fetchAllTimeBalance,
   } = useTransactionStore()
   const { overview, fetchBudgetOverview } = useBudgetStore()
+
+  const load = useCallback(
+    () =>
+      Promise.all([
+        fetchDashboardData(selectedPeriod, customRange ?? undefined),
+        fetchBudgetOverview(),
+        fetchAllTimeBalance(),
+      ]),
+    [selectedPeriod, customRange, fetchDashboardData, fetchBudgetOverview, fetchAllTimeBalance]
+  )
 
   useEffect(() => {
     // Wait for auth to resolve first — on a hard reload landing directly on
@@ -66,42 +83,17 @@ export function Dashboard() {
     // immediately would read a not-yet-populated user id and silently zero
     // everything out with no retry once auth actually resolves.
     if (isAuthLoading) return
-    if (selectedPeriod === 'custom' && !customRange) return
-
-    Promise.all([
-      fetchDashboardData(selectedPeriod, customRange ?? undefined),
-      fetchBudgetOverview(),
-      fetchAllTimeBalance(),
-    ]).finally(() => setHasLoadedOnce(true))
-  }, [
-    isAuthLoading,
-    userId,
-    selectedPeriod,
-    customRange,
-    fetchDashboardData,
-    fetchBudgetOverview,
-    fetchAllTimeBalance,
-  ])
+    load().finally(() => setHasLoadedOnce(true))
+  }, [isAuthLoading, userId, load])
 
   useEffect(() => {
     function handleFocus() {
-      if (isAuthLoading) return
-      if (selectedPeriod === 'custom' && !customRange) return
-      fetchDashboardData(selectedPeriod, customRange ?? undefined)
-      fetchBudgetOverview()
-      fetchAllTimeBalance()
+      if (!isAuthLoading) load()
     }
 
     window.addEventListener('focus', handleFocus)
     return () => window.removeEventListener('focus', handleFocus)
-  }, [
-    isAuthLoading,
-    selectedPeriod,
-    customRange,
-    fetchDashboardData,
-    fetchBudgetOverview,
-    fetchAllTimeBalance,
-  ])
+  }, [isAuthLoading, load])
 
   function handleApplyCustomRange(range: DateRange) {
     setCustomRange(range)
@@ -142,7 +134,12 @@ export function Dashboard() {
 
   return (
     <div className="flex flex-col gap-6 px-4 py-4">
-      <BalanceCard balance={allTimeBalance} income={income} expense={expense} />
+      <BalanceCard
+        balance={balanceError ? null : allTimeBalance}
+        income={dashboardError ? null : income}
+        expense={dashboardError ? null : expense}
+        isLoading={isLoading}
+      />
 
       <div>
         <div className="flex gap-2">
@@ -178,6 +175,10 @@ export function Dashboard() {
         )}
       </div>
 
+      {(dashboardError || balanceError) && (
+        <LoadError message="Couldn't load your data. Check your internet." onRetry={load} />
+      )}
+
       <BudgetAlertCard items={overview} />
 
       <div className="grid grid-cols-3 gap-3">
@@ -193,64 +194,77 @@ export function Dashboard() {
         />
         <QuickAction
           label="Transfer"
-          icon={<ArrowLeftRight size={20} className="text-blue-500" />}
+          icon={<ArrowLeftRight size={20} className="text-transfer" />}
           onClick={() => handleAddTransaction('transfer')}
         />
       </div>
 
-      <TopCategoriesList
-        items={topCategories.slice(0, 3)}
-        action={
-          <Link
-            to="/transactions"
-            state={{ period: TRANSACTIONS_PERIOD[selectedPeriod], customRange }}
-            className="text-sm text-accent"
-          >
-            See all →
-          </Link>
-        }
-      />
+      {!dashboardError && (
+        <>
+          <TopCategoriesList
+            items={topCategories.slice(0, 3)}
+            action={
+              <Link
+                to="/transactions"
+                state={{ period: TRANSACTIONS_PERIOD[selectedPeriod], customRange }}
+                className={SEE_ALL_LINK}
+              >
+                See all →
+              </Link>
+            }
+          />
 
-      <div>
-        <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-sm font-medium text-textprimary">Recent</h2>
-          <Link to="/transactions" className="text-sm text-accent">
-            See all →
-          </Link>
-        </div>
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="text-sm font-medium text-textprimary">Recent</h2>
+              <Link
+                to="/transactions"
+                state={{ period: TRANSACTIONS_PERIOD[selectedPeriod], customRange }}
+                className={SEE_ALL_LINK}
+              >
+                See all →
+              </Link>
+            </div>
 
-        {recentTransactions.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 rounded-2xl border border-border bg-card px-4 py-8 text-center">
-            <p className="text-sm text-textsecondary">No transactions yet</p>
-            <button
-              onClick={() => handleAddTransaction()}
-              className="flex h-12 w-12 items-center justify-center rounded-full bg-accent text-white hover:bg-accent-hover"
-              aria-label="Add transaction"
-            >
-              <Plus size={20} />
-            </button>
+            {recentTransactions.length === 0 ? (
+              <div className="flex flex-col items-center gap-3 rounded-2xl border border-border bg-card px-4 py-8 text-center">
+                <p className="text-sm text-textsecondary">No transactions in this period</p>
+                <button
+                  onClick={() => handleAddTransaction()}
+                  className="flex h-12 w-12 items-center justify-center rounded-full bg-accent text-white hover:bg-accent-hover"
+                  aria-label="Add transaction"
+                >
+                  <Plus size={20} />
+                </button>
+              </div>
+            ) : (
+              <div className="divide-y divide-border rounded-2xl border border-border bg-card px-4">
+                {recentTransactions.map((t) => (
+                  <TransactionItem key={t.id} transaction={t} />
+                ))}
+              </div>
+            )}
           </div>
-        ) : (
-          <div className="divide-y divide-border rounded-2xl border border-border bg-card px-4">
-            {recentTransactions.map((t) => (
-              <TransactionItem key={t.id} transaction={t} />
-            ))}
-          </div>
-        )}
-      </div>
+        </>
+      )}
 
       <BudgetOverviewCard items={overview} />
 
-      <IncomeExpenseChart
-        data={weeklyIncomeExpense}
-        action={
-          <Link to="/analytics" className="text-sm text-accent">
-            See all →
-          </Link>
-        }
-      />
+      {!dashboardError && (
+        <>
+          <IncomeExpenseChart
+            title="Income vs Expense · This month"
+            data={weeklyIncomeExpense}
+            action={
+              <Link to="/analytics" className={SEE_ALL_LINK}>
+                See all →
+              </Link>
+            }
+          />
 
-      <MiniCategoryDonut slices={categorySlices} />
+          <MiniCategoryDonut slices={categorySlices} />
+        </>
+      )}
 
       {showCustomModal && (
         <CustomRangeModal

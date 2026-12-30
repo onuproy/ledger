@@ -60,6 +60,8 @@ export function RegisterScreen() {
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <input
           type="text"
+          autoComplete="name"
+          aria-label="Full name"
           required
           value={fullName}
           onChange={(e) => setFullName(e.target.value)}
@@ -69,6 +71,8 @@ export function RegisterScreen() {
 
         <input
           type="email"
+          autoComplete="email"
+          aria-label="Email"
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
@@ -81,6 +85,8 @@ export function RegisterScreen() {
             type={showPassword ? 'text' : 'password'}
             required
             minLength={6}
+            autoComplete="new-password"
+            aria-label="Password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Password"
@@ -100,6 +106,8 @@ export function RegisterScreen() {
           type={showPassword ? 'text' : 'password'}
           required
           minLength={6}
+          autoComplete="new-password"
+          aria-label="Confirm password"
           value={confirmPassword}
           onChange={(e) => setConfirmPassword(e.target.value)}
           placeholder="Confirm password"
@@ -117,7 +125,7 @@ export function RegisterScreen() {
 
       <p className="text-center text-sm text-textsecondary">
         Already have an account?{' '}
-        <Link to="/login" className="text-accent">
+        <Link to="/login" className="inline-flex min-h-[44px] items-center px-1 text-accent">
           Login
         </Link>
       </p>

@@ -7,6 +7,7 @@ import { SetBudgetSheet } from '../../components/budget/SetBudgetSheet'
 import { RecurringDeleteDialog } from '../../components/budget/RecurringDeleteDialog'
 import { ActionSheet } from '../../components/ui/ActionSheet'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { LoadError } from '../../components/ui/LoadError'
 import { Toast, type ToastType } from '../../components/ui/Toast'
 import { formatCurrency, formatMonthYear } from '../../lib/formatters'
 import type { BudgetCategoryItem, Category } from '../../types'
@@ -47,6 +48,7 @@ export function Budget() {
   const [isDeleting, setIsDeleting] = useState(false)
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [retryCount, setRetryCount] = useState(0)
 
   const isAuthLoading = useAuthStore((s) => s.isLoading)
   const userId = useAuthStore((s) => s.user?.id)
@@ -54,6 +56,7 @@ export function Budget() {
   const items = useBudgetStore((s) => s.items)
   const totalBudgeted = useBudgetStore((s) => s.totalBudgeted)
   const totalSpent = useBudgetStore((s) => s.totalSpent)
+  const screenError = useBudgetStore((s) => s.screenError)
   const fetchBudgets = useBudgetStore((s) => s.fetchBudgets)
   const deleteBudget = useBudgetStore((s) => s.deleteBudget)
   const stopRecurringAndDelete = useBudgetStore((s) => s.stopRecurringAndDelete)
@@ -61,15 +64,19 @@ export function Budget() {
 
   useEffect(() => {
     if (isAuthLoading) return
+    let isStale = false
     setIsLoading(true)
     async function load() {
-      await fetchBudgets(month, year)
       await ensureRecurringBudgets(month, year)
+      if (isStale) return
       await fetchBudgets(month, year)
-      setIsLoading(false)
+      if (!isStale) setIsLoading(false)
     }
     load()
-  }, [isAuthLoading, userId, month, year, fetchBudgets, ensureRecurringBudgets])
+    return () => {
+      isStale = true
+    }
+  }, [isAuthLoading, userId, month, year, retryCount, fetchBudgets, ensureRecurringBudgets])
 
   function handlePrevMonth() {
     const next = shiftMonth(month, year, -1)
@@ -97,7 +104,7 @@ export function Budget() {
   async function handleConfirmDelete() {
     if (!deleteTarget?.budget) return
     setIsDeleting(true)
-    const result = await deleteBudget(deleteTarget.budget.id)
+    const result = await deleteBudget(deleteTarget.budget)
     setIsDeleting(false)
     setDeleteTarget(null)
 
@@ -129,7 +136,9 @@ export function Budget() {
   const overallPct = totalBudgeted > 0 ? Math.min((totalSpent / totalBudgeted) * 100, 100) : 0
   const remaining = totalBudgeted - totalSpent
   const daysLeft = daysLeftInMonth(month, year)
-  const expenseCategories = items.map((i) => i.category)
+  // Adding only offers categories without a budget, so it can't replace one by surprise.
+  const sheetCategories = items.filter((i) => editingItem || !i.budget).map((i) => i.category)
+  const canAddBudget = items.some((i) => !i.budget)
   const budgetsNeedingAttention = items.filter(
     (i) => i.budget && i.budget.amount > 0 && (i.spent / i.budget.amount) * 100 >= 80
   ).length
@@ -138,10 +147,10 @@ export function Budget() {
     <div className="flex flex-col gap-4 px-4 py-4">
       <h1 className="text-xl font-semibold text-textprimary">Budget</h1>
 
-      <div className="flex items-center justify-center gap-4">
+      <div className="flex items-center justify-center gap-2">
         <button
           onClick={handlePrevMonth}
-          className="flex h-9 w-9 items-center justify-center rounded-full text-textsecondary hover:text-textprimary"
+          className="flex h-11 w-11 items-center justify-center rounded-full text-textsecondary hover:text-textprimary"
           aria-label="Previous month"
         >
           <ChevronLeft size={20} />
@@ -151,7 +160,7 @@ export function Budget() {
         </span>
         <button
           onClick={handleNextMonth}
-          className="flex h-9 w-9 items-center justify-center rounded-full text-textsecondary hover:text-textprimary"
+          className="flex h-11 w-11 items-center justify-center rounded-full text-textsecondary hover:text-textprimary"
           aria-label="Next month"
         >
           <ChevronRight size={20} />
@@ -167,13 +176,18 @@ export function Budget() {
             ))}
           </div>
         </>
+      ) : screenError ? (
+        <LoadError
+          message="Couldn't load your budgets"
+          onRetry={() => setRetryCount((c) => c + 1)}
+        />
       ) : (
         <>
           {budgetsNeedingAttention > 0 && (
             <div className="flex items-center gap-2 rounded-2xl border border-amber bg-amber/10 px-4 py-3">
               <span className="text-sm font-medium text-amber">
-                ⚠️ {budgetsNeedingAttention} budget{budgetsNeedingAttention === 1 ? '' : 's'} need
-                attention
+                ⚠️ {budgetsNeedingAttention}{' '}
+                {budgetsNeedingAttention === 1 ? 'budget needs' : 'budgets need'} attention
               </span>
             </div>
           )}
@@ -189,8 +203,7 @@ export function Budget() {
                 {formatCurrency(totalSpent)} spent of {formatCurrency(totalBudgeted)} budgeted
               </p>
               <p className={`mt-1 font-medium ${remaining >= 0 ? 'text-income' : 'text-expense'}`}>
-                {remaining < 0 ? '-' : ''}
-                {formatCurrency(remaining)} remaining
+                {formatCurrency(remaining)} {remaining < 0 ? 'over budget' : 'remaining'}
               </p>
               {daysLeft !== null && (
                 <p className="mt-1 text-xs text-textsecondary">
@@ -217,22 +230,24 @@ export function Budget() {
         </>
       )}
 
-      <button
-        onClick={() => {
-          setEditingItem(null)
-          setPresetCategoryId(undefined)
-          setShowSheet(true)
-        }}
-        className="min-h-[48px] w-full rounded-lg border-2 border-dashed border-accent/50 py-3 text-sm font-medium text-accent"
-      >
-        + Set Budget
-      </button>
+      {!isLoading && !screenError && canAddBudget && (
+        <button
+          onClick={() => {
+            setEditingItem(null)
+            setPresetCategoryId(undefined)
+            setShowSheet(true)
+          }}
+          className="min-h-[48px] w-full rounded-lg border-2 border-dashed border-accent/50 py-3 text-sm font-medium text-accent"
+        >
+          + Set Budget
+        </button>
+      )}
 
       {showSheet && (
         <SetBudgetSheet
           month={month}
           year={year}
-          categories={expenseCategories}
+          categories={sheetCategories}
           initialCategoryId={editingItem?.category.id ?? presetCategoryId}
           initialAmount={editingItem?.budget?.amount}
           initialPeriod={editingItem?.budget?.period}
@@ -253,6 +268,7 @@ export function Budget() {
 
       {actionItem && (
         <ActionSheet
+          title={`${actionItem.category.name} budget`}
           options={[
             {
               label: 'Edit',
@@ -283,6 +299,7 @@ export function Budget() {
           title="Delete budget?"
           message={`The budget for "${deleteTarget.category.name}" will be removed. Spending history is not affected.`}
           confirmLabel={isDeleting ? 'Deleting…' : 'Delete'}
+          isBusy={isDeleting}
           onConfirm={handleConfirmDelete}
           onCancel={() => setDeleteTarget(null)}
         />
@@ -319,7 +336,7 @@ function BudgetCategoryCard({ item, onAddBudget, onOpenActions }: BudgetCategory
         </div>
         <button
           onClick={() => onAddBudget(category)}
-          className="shrink-0 rounded-full border border-accent/50 px-3 py-1.5 text-xs font-medium text-accent"
+          className="min-h-[44px] shrink-0 rounded-full border border-accent/50 px-3 text-xs font-medium text-accent"
         >
           Add Budget
         </button>
@@ -346,16 +363,24 @@ function BudgetCategoryCard({ item, onAddBudget, onOpenActions }: BudgetCategory
         </div>
 
         <div className="min-w-0 flex-1">
-          <p className="truncate font-medium text-textprimary">
-            {category.name}
+          <div className="flex items-center gap-1.5">
+            <p className="line-clamp-2 min-w-0 break-words font-medium leading-tight text-textprimary">
+              {category.name}
+            </p>
             {budget.is_recurring && (
-              <span className="ml-1.5 align-middle text-xs" title="Repeats every month">
+              <span
+                className="shrink-0 text-xs"
+                role="img"
+                aria-label="Repeats every month"
+                title="Repeats every month"
+              >
                 🔁
               </span>
             )}
-          </p>
+          </div>
           <p className="text-xs text-textsecondary">
             {formatCurrency(spent)} / {formatCurrency(budget.amount)}
+            {budget.period === 'weekly' && ' a week'}
           </p>
           <div className="mt-2 h-2 w-full rounded-full bg-border">
             <div
@@ -374,7 +399,7 @@ function BudgetCategoryCard({ item, onAddBudget, onOpenActions }: BudgetCategory
 
         <button
           onClick={() => onOpenActions(item)}
-          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-textsecondary hover:bg-surface"
+          className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-textsecondary hover:bg-surface"
           aria-label={`${category.name} budget options`}
         >
           <MoreVertical size={18} />

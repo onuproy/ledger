@@ -2,11 +2,14 @@ import { useEffect, useState } from 'react'
 import { FileText, Printer, Share2 } from 'lucide-react'
 import { Header } from '../../components/layout/Header'
 import { CustomRangeModal } from '../../components/ui/CustomRangeModal'
+import { LoadError } from '../../components/ui/LoadError'
 import { Toast, type ToastType } from '../../components/ui/Toast'
 import { useTransactionStore, calculateIncome, calculateExpense } from '../../store/transactionStore'
 import { useAccountStore } from '../../store/accountStore'
+import { useAuthStore } from '../../store/authStore'
 import { useProfileStore } from '../../store/profileStore'
 import { getRangeForExportPeriod } from '../../lib/helpers'
+import { isTransfer } from '../../lib/transactionGroups'
 import { formatCurrency, formatDate } from '../../lib/formatters'
 import { buildTransactionsCsv, downloadBlob } from '../../lib/csv'
 import type { DateRange, ExportPeriod, TransactionTypeFilter, TransactionWithCategory } from '../../types'
@@ -26,7 +29,7 @@ const TYPE_TABS: { value: TransactionTypeFilter; label: string }[] = [
 ]
 
 function pillClass(active: boolean): string {
-  return `min-h-[36px] shrink-0 rounded-full px-4 py-1.5 text-sm font-medium ${
+  return `min-h-[44px] shrink-0 rounded-full px-4 text-sm font-medium ${
     active ? 'bg-accent text-white' : 'bg-card text-textsecondary'
   }`
 }
@@ -37,7 +40,9 @@ export function ExportScreen() {
   const [showCustomModal, setShowCustomModal] = useState(false)
   const [type, setType] = useState<TransactionTypeFilter>('all')
   const [accountId, setAccountId] = useState<string | null>(null)
-  const [isLoading, setIsLoading] = useState(false)
+  const [isLoading, setIsLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [retryCount, setRetryCount] = useState(0)
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
 
   const fetchExportTransactions = useTransactionStore((s) => s.fetchExportTransactions)
@@ -47,11 +52,16 @@ export function ExportScreen() {
   const fetchAccounts = useAccountStore((s) => s.fetchAccounts)
   const currency = useProfileStore((s) => s.currency)
 
-  useEffect(() => {
-    fetchAccounts()
-  }, [fetchAccounts])
+  const isAuthLoading = useAuthStore((s) => s.isLoading)
+  const userId = useAuthStore((s) => s.user?.id)
 
   useEffect(() => {
+    if (!isAuthLoading) fetchAccounts()
+  }, [isAuthLoading, userId, fetchAccounts])
+
+  useEffect(() => {
+    // Wait for auth, or a reload of this page would find no user and no data.
+    if (isAuthLoading) return
     if (period === 'custom' && !customRange) return
 
     let cancelled = false
@@ -64,7 +74,8 @@ export function ExportScreen() {
       accountId,
     }).then((data) => {
       if (!cancelled) {
-        setPreviewTransactions(data)
+        setPreviewTransactions(data ?? [])
+        setLoadFailed(data === null)
         setIsLoading(false)
       }
     })
@@ -72,7 +83,16 @@ export function ExportScreen() {
     return () => {
       cancelled = true
     }
-  }, [period, customRange, type, accountId, fetchExportTransactions])
+  }, [
+    isAuthLoading,
+    userId,
+    period,
+    customRange,
+    type,
+    accountId,
+    retryCount,
+    fetchExportTransactions,
+  ])
 
   function handlePeriodClick(value: ExportPeriod) {
     if (value === 'custom') {
@@ -89,8 +109,14 @@ export function ExportScreen() {
   }
 
   const range = getRangeForExportPeriod(period, customRange ?? undefined)
-  const totalIncome = calculateIncome(previewTransactions)
-  const totalExpense = calculateExpense(previewTransactions)
+  const rangeLabel =
+    period === 'allTime' ? 'All time' : `${formatDate(range.start)} – ${formatDate(range.end)}`
+  const counted = previewTransactions.filter((t) => !isTransfer(t))
+  const totalIncome = calculateIncome(counted)
+  const totalExpense = calculateExpense(counted)
+  const net = totalIncome - totalExpense
+  // Until the new choice has loaded, the rows on hand belong to the old one.
+  const canExport = !isLoading && !loadFailed
 
   function buildFilename(extension: string): string {
     return `ledger-export-${range.start}-${range.end}.${extension}`
@@ -142,11 +168,12 @@ export function ExportScreen() {
 
         <div>
           <p className="mb-2 text-sm font-medium text-textsecondary">Date range</p>
-          <div className="flex gap-2 overflow-x-auto">
+          <div className="flex flex-wrap gap-2">
             {PERIOD_TABS.map((tab) => (
               <button
                 key={tab.value}
                 onClick={() => handlePeriodClick(tab.value)}
+                aria-pressed={period === tab.value}
                 className={pillClass(period === tab.value)}
               >
                 {tab.label}
@@ -157,9 +184,14 @@ export function ExportScreen() {
 
         <div>
           <p className="mb-2 text-sm font-medium text-textsecondary">Type</p>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {TYPE_TABS.map((tab) => (
-              <button key={tab.value} onClick={() => setType(tab.value)} className={pillClass(type === tab.value)}>
+              <button
+                key={tab.value}
+                onClick={() => setType(tab.value)}
+                aria-pressed={type === tab.value}
+                className={pillClass(type === tab.value)}
+              >
                 {tab.label}
               </button>
             ))}
@@ -169,6 +201,7 @@ export function ExportScreen() {
         <div>
           <p className="mb-2 text-sm font-medium text-textsecondary">Account</p>
           <select
+            aria-label="Account"
             value={accountId ?? ''}
             onChange={(e) => setAccountId(e.target.value || null)}
             className="min-h-[44px] w-full rounded-lg border border-border bg-card px-3 text-textprimary"
@@ -182,18 +215,26 @@ export function ExportScreen() {
           </select>
         </div>
 
-        <div className="rounded-2xl border border-border bg-card p-4 text-center">
-          <p className="text-sm text-textsecondary">
-            {isLoading ? 'Loading…' : `${previewTransactions.length} transaction${previewTransactions.length === 1 ? '' : 's'} to export`}
-          </p>
-          <p className="mt-1 text-xs text-textsecondary">
-            {formatDate(range.start)} – {formatDate(range.end)}
-          </p>
-        </div>
+        {loadFailed && !isLoading ? (
+          <LoadError
+            message="Couldn't load your transactions"
+            onRetry={() => setRetryCount((c) => c + 1)}
+          />
+        ) : (
+          <div className="rounded-2xl border border-border bg-card p-4 text-center">
+            <p className="text-sm text-textsecondary">
+              {isLoading ? 'Loading…' : `${previewTransactions.length} transaction${previewTransactions.length === 1 ? '' : 's'} to export`}
+            </p>
+            <p className="mt-1 text-xs text-textsecondary">
+              {rangeLabel}
+            </p>
+          </div>
+        )}
 
         <button
           onClick={handleExportCsv}
-          className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-accent font-medium text-white hover:bg-accent-hover"
+          disabled={!canExport}
+          className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-accent font-medium text-white hover:bg-accent-hover disabled:opacity-60"
         >
           <FileText size={18} />
           Export as CSV
@@ -201,7 +242,8 @@ export function ExportScreen() {
 
         <button
           onClick={handleExportPdf}
-          className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-border font-medium text-textprimary"
+          disabled={!canExport}
+          className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-border font-medium text-textprimary disabled:opacity-60"
         >
           <Printer size={18} />
           Export as PDF
@@ -210,7 +252,8 @@ export function ExportScreen() {
         {canShareFiles && (
           <button
             onClick={handleShare}
-            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-border font-medium text-textprimary"
+            disabled={!canExport}
+            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-border font-medium text-textprimary disabled:opacity-60"
           >
             <Share2 size={18} />
             Share
@@ -221,7 +264,7 @@ export function ExportScreen() {
       <div className="hidden print:block">
         <h1 className="text-2xl font-bold text-black">Ledger Financial Report</h1>
         <p className="text-sm text-gray-700">
-          {formatDate(range.start)} – {formatDate(range.end)}
+          {rangeLabel}
         </p>
 
         <div className="mt-4 flex gap-8">
@@ -236,7 +279,8 @@ export function ExportScreen() {
           <div>
             <span className="text-xs text-gray-500">Net</span>
             <p className="font-semibold text-black">
-              {formatCurrency(totalIncome - totalExpense, currency)}
+              {net < 0 ? '-' : ''}
+              {formatCurrency(net, currency)}
             </p>
           </div>
         </div>

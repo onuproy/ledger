@@ -18,7 +18,7 @@ export function SplashScreen() {
     <div className="flex min-h-screen items-center justify-center bg-surface">
       <div className="mx-auto flex max-w-sm animate-fade-in flex-col items-center gap-3">
         <span className="text-5xl text-accent">💎</span>
-        <h1 className="text-3xl font-semibold text-white">Ledger</h1>
+        <h1 className="text-3xl font-semibold text-textprimary">Ledger</h1>
       </div>
     </div>
   )

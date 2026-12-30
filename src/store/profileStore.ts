@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
+import { useUiStore } from './uiStore'
 import type { ProfileInput } from '../types'
 
 interface ProfileState {
@@ -11,6 +12,8 @@ interface ProfileState {
   language: string
   isAdmin: boolean
   isLoading: boolean
+  /** The user whose saved profile is loaded. Saving writes every field, so it needs this first. */
+  loadedUserId: string | null
   fetchProfile: () => Promise<void>
   saveProfile: (partial: Partial<ProfileInput>) => Promise<{ error: string | null }>
 }
@@ -24,6 +27,7 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
   language: 'en',
   isAdmin: false,
   isLoading: false,
+  loadedUserId: null,
 
   fetchProfile: async () => {
     const {
@@ -38,6 +42,7 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
         avatarEmoji: null,
         currency: 'BDT',
         language: 'en',
+        loadedUserId: null,
       })
       return
     }
@@ -47,9 +52,21 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
     const userId = session.user.id
     const email = session.user.email ?? ''
 
-    const { data } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle()
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', userId)
+      .maybeSingle()
+
+    if (error) {
+      set({ email, isLoading: false })
+      return
+    }
 
     if (data) {
+      if (data.language === 'en' || data.language === 'bn') {
+        useUiStore.getState().setLanguage(data.language)
+      }
       set({
         name: data.name ?? '',
         email,
@@ -59,6 +76,7 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
         language: data.language ?? 'en',
         isAdmin: data.is_admin ?? false,
         isLoading: false,
+        loadedUserId: userId,
       })
       return
     }
@@ -74,6 +92,7 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
       currency: meta.currency ?? 'BDT',
       language: meta.language ?? 'en',
       isLoading: false,
+      loadedUserId: userId,
     })
   },
 
@@ -83,6 +102,11 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
     } = await supabase.auth.getSession()
 
     if (!session?.user) return { error: 'Not signed in' }
+
+    if (get().loadedUserId !== session.user.id) await get().fetchProfile()
+    if (get().loadedUserId !== session.user.id) {
+      return { error: "Couldn't load your profile. Try again." }
+    }
 
     const current = get()
     const next = {

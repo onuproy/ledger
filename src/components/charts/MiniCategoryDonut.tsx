@@ -1,30 +1,29 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Cell, Label, Pie, PieChart, Sector, Tooltip } from 'recharts'
-import type { PieSectorShapeProps, TooltipContentProps } from 'recharts'
-import { formatCurrency } from '../../lib/formatters'
+import { Cell, Label, Pie, PieChart, Sector } from 'recharts'
+import type { PieSectorShapeProps } from 'recharts'
+import { formatCurrency, formatCurrencyShort } from '../../lib/formatters'
 import type { CategorySlice } from '../../types'
 
 interface MiniCategoryDonutProps {
   slices: CategorySlice[]
 }
 
-function ChartTooltip({ active, payload }: TooltipContentProps) {
-  if (!active || !payload?.length) return null
-  const slice = payload[0].payload as CategorySlice
+const MAX_CENTRE_CHARS = 14
 
-  return (
-    <div className="rounded-lg border border-border bg-card px-3 py-2 text-xs shadow-lg">
-      <p className="font-medium text-textprimary">{slice.name}</p>
-      <p className="text-textsecondary">{formatCurrency(slice.amount)}</p>
-    </div>
-  )
+/** Keeps a long name inside the ring. Bengali signs stay with their letter. */
+function shortenName(name: string): string {
+  const letters = name.match(/\P{M}\p{M}*/gu) ?? []
+  return letters.length <= MAX_CENTRE_CHARS
+    ? name
+    : `${letters.slice(0, MAX_CENTRE_CHARS - 1).join('')}…`
 }
 
 export function MiniCategoryDonut({ slices }: MiniCategoryDonutProps) {
   const [activeIndex, setActiveIndex] = useState(0)
-  const topThree = slices.slice(0, 3)
   const activeSlice = slices[activeIndex] ?? slices[0]
+
+  useEffect(() => setActiveIndex(0), [slices])
 
   // recharts v3 dropped Pie's `activeIndex` prop, so click-driven expansion
   // is done by hand here: render every sector via `shape` and grow the one
@@ -51,7 +50,7 @@ export function MiniCategoryDonut({ slices }: MiniCategoryDonutProps) {
     <div className="rounded-2xl border border-border bg-card p-4">
       <div className="mb-2 flex items-center justify-between">
         <h2 className="text-sm font-medium text-textprimary">Spending by Category</h2>
-        <Link to="/analytics" className="text-sm text-accent">
+        <Link to="/analytics" className="-my-3 inline-flex min-h-[44px] shrink-0 items-center text-sm text-accent">
           See all →
         </Link>
       </div>
@@ -96,17 +95,17 @@ export function MiniCategoryDonut({ slices }: MiniCategoryDonutProps) {
                             className="fill-current text-textsecondary"
                             fontSize={11}
                           >
-                            {activeSlice.name}
+                            {shortenName(activeSlice.name)}
                           </text>
                           <text
                             x={cx}
                             y={cy + 12}
                             textAnchor="middle"
                             className="fill-current text-textprimary"
-                            fontSize={15}
+                            fontSize={14}
                             fontWeight="bold"
                           >
-                            {formatCurrency(activeSlice.amount)}
+                            {formatCurrencyShort(activeSlice.amount)}
                           </text>
                         </g>
                       )
@@ -114,12 +113,11 @@ export function MiniCategoryDonut({ slices }: MiniCategoryDonutProps) {
                   />
                 )}
               </Pie>
-              <Tooltip content={ChartTooltip} />
             </PieChart>
           </div>
 
           <div className="mt-3 flex flex-col gap-2">
-            {topThree.map((slice) => (
+            {slices.map((slice) => (
               <div key={slice.name} className="flex items-center justify-between">
                 <div className="flex min-w-0 items-center gap-2">
                   <span
