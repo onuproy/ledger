@@ -114,7 +114,7 @@ export function CategoriesScreen() {
                     </p>
                   </div>
                   {cat.is_default && (
-                    <Lock size={14} className="absolute bottom-3 right-3 text-textsecondary" />
+                    <Lock size={14} className="absolute right-4 top-4 text-textsecondary" />
                   )}
                 </button>
               )
