@@ -53,5 +53,8 @@ export default {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // light:* applies only in the light theme, for the few places a token can't cover.
+    ({ addVariant }) => addVariant('light', ":root[data-theme='light'] &"),
+  ],
 }

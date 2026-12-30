@@ -41,10 +41,10 @@ export function BalanceCard({ balance, income, expense, isLoading = false }: Bal
   }, [balance])
 
   return (
-    <div className="relative rounded-2xl bg-gradient-to-br from-indigo-600 via-violet-600 to-violet-800 px-4 py-3 text-white">
-      <p className="text-xs text-white/80">Total Balance</p>
+    <div className="relative rounded-2xl bg-gradient-to-br from-indigo-600 via-violet-600 to-violet-800 px-4 py-3 light:bg-card light:bg-none light:ring-1 light:ring-inset light:ring-border">
+      <p className="text-xs text-white/80 light:text-textsecondary">Total Balance</p>
 
-      <div className="text-2xl font-bold text-white">
+      <div className="text-2xl font-bold text-white light:text-textprimary">
         {isNegative ? '-' : ''}
         {balance === null ? '—' : formatCurrency(displayValue)}
       </div>
@@ -53,19 +53,19 @@ export function BalanceCard({ balance, income, expense, isLoading = false }: Bal
         aria-busy={isLoading}
         className={`mt-2 grid grid-cols-2 gap-2 transition-opacity ${isLoading ? 'opacity-60' : ''}`}
       >
-        <div className="min-w-0 rounded-lg bg-emerald-950/50 px-2.5 py-1.5">
-          <p className="flex items-center gap-1 text-xs text-emerald-200">
+        <div className="min-w-0 rounded-lg bg-emerald-950/50 light:bg-emerald-50 px-2.5 py-1.5">
+          <p className="flex items-center gap-1 text-xs text-emerald-200 light:text-income">
             <ArrowUpRight size={14} /> Income
           </p>
-          <p className="text-sm font-semibold tracking-tight text-emerald-300 [overflow-wrap:anywhere]">
+          <p className="text-sm font-semibold tracking-tight text-emerald-300 light:text-income [overflow-wrap:anywhere]">
             {income === null ? '—' : formatCurrency(income)}
           </p>
         </div>
-        <div className="min-w-0 rounded-lg bg-rose-950/50 px-2.5 py-1.5">
-          <p className="flex items-center gap-1 text-xs text-rose-200">
+        <div className="min-w-0 rounded-lg bg-rose-950/50 light:bg-red-50 px-2.5 py-1.5">
+          <p className="flex items-center gap-1 text-xs text-rose-200 light:text-expense">
             <ArrowDownRight size={14} /> Expense
           </p>
-          <p className="text-sm font-semibold tracking-tight text-rose-300 [overflow-wrap:anywhere]">
+          <p className="text-sm font-semibold tracking-tight text-rose-300 light:text-expense [overflow-wrap:anywhere]">
             {expense === null ? '—' : formatCurrency(expense)}
           </p>
         </div>
