@@ -7,14 +7,27 @@ interface TransactionItemProps {
   transaction: TransactionWithCategory
   onClick?: () => void
   onDelete?: () => void
+  /** Shows the category as the title and the note under it. */
+  categoryFirst?: boolean
+  /** Off when the row already sits under a date heading. */
+  showDate?: boolean
 }
 
 const REVEAL_WIDTH = 72
 const SWIPE_OPEN_THRESHOLD = REVEAL_WIDTH / 2
 
-export function TransactionItem({ transaction, onClick, onDelete }: TransactionItemProps) {
+export function TransactionItem({
+  transaction,
+  onClick,
+  onDelete,
+  categoryFirst = false,
+  showDate = true,
+}: TransactionItemProps) {
   const { category, note, type, amount, date, time } = transaction
-  const primaryLabel = note || category?.name || 'Uncategorized'
+  const categoryName = category?.name ?? 'Uncategorized'
+  const primaryLabel = categoryFirst ? categoryName : note || categoryName
+  const secondaryLabel = categoryFirst ? note : note && category?.name
+  const when = [showDate && formatDate(date), time && formatTime(time)].filter(Boolean).join(' · ')
   const isIncome = type === 'income'
 
   const [offset, setOffset] = useState(0)
@@ -85,8 +98,8 @@ export function TransactionItem({ transaction, onClick, onDelete }: TransactionI
 
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium text-textprimary">{primaryLabel}</p>
-          {note && category?.name && (
-            <p className="truncate text-sm text-textsecondary">{category.name}</p>
+          {secondaryLabel && (
+            <p className="truncate text-sm text-textsecondary">{secondaryLabel}</p>
           )}
         </div>
 
@@ -96,8 +109,7 @@ export function TransactionItem({ transaction, onClick, onDelete }: TransactionI
             {formatCurrency(amount)}
           </p>
           <p className="text-xs text-textsecondary/70">
-            {formatDate(date)}
-            {time && ` · ${formatTime(time)}`}
+            {when}
           </p>
         </div>
       </div>

@@ -6,12 +6,11 @@ interface BalanceCardProps {
   balance: number
   income: number
   expense: number
-  periodLabel: string
 }
 
 const ANIMATION_DURATION_MS = 1200
 
-export function BalanceCard({ balance, income, expense, periodLabel }: BalanceCardProps) {
+export function BalanceCard({ balance, income, expense }: BalanceCardProps) {
   const [displayValue, setDisplayValue] = useState(0)
   const rafId = useRef<number | null>(null)
   const isNegative = balance < 0
@@ -39,24 +38,25 @@ export function BalanceCard({ balance, income, expense, periodLabel }: BalanceCa
 
   return (
     <div className="relative rounded-2xl bg-gradient-to-br from-indigo-600 via-violet-600 to-purple-600 p-6 text-white">
-      <div className="flex items-start justify-between">
-        <span className="text-sm text-white/70">Total Balance</span>
-        <span className="text-xs text-white/70">{periodLabel}</span>
-      </div>
+      <span className="text-sm text-white/80">Total Balance</span>
 
       <div className={`mt-2 text-4xl font-bold ${isNegative ? 'text-red-400' : 'text-white'}`}>
         {isNegative ? '-' : ''}
         {formatCurrency(Math.abs(displayValue))}
       </div>
 
-      <div className="mt-5 flex items-center gap-6">
-        <div className="flex items-center gap-1.5">
-          <ArrowUpRight size={16} className="text-income" />
-          <span className="text-sm text-white/90">{formatCurrency(income)}</span>
+      <div className="mt-5 grid grid-cols-2 gap-3">
+        <div className="min-w-0 rounded-xl bg-emerald-950/50 p-3">
+          <p className="flex items-center gap-1 text-xs text-emerald-200">
+            <ArrowUpRight size={14} /> Income
+          </p>
+          <p className="mt-1 truncate font-semibold text-emerald-300">{formatCurrency(income)}</p>
         </div>
-        <div className="flex items-center gap-1.5">
-          <ArrowDownRight size={16} className="text-expense" />
-          <span className="text-sm text-white/90">{formatCurrency(expense)}</span>
+        <div className="min-w-0 rounded-xl bg-rose-950/50 p-3">
+          <p className="flex items-center gap-1 text-xs text-rose-200">
+            <ArrowDownRight size={14} /> Expense
+          </p>
+          <p className="mt-1 truncate font-semibold text-rose-300">{formatCurrency(expense)}</p>
         </div>
       </div>
     </div>

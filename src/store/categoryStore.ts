@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
+import { getMonthRange } from '../lib/helpers'
 import { useAuthStore } from './authStore'
 import type { Category, CategoryInput, TransactionType } from '../types'
 
@@ -42,8 +43,10 @@ export const useCategoryStore = create<CategoryState>((set, get) => ({
     }
 
     const now = new Date()
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10)
-    const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().slice(0, 10)
+    const { start: monthStart, end: monthEnd } = getMonthRange(
+      now.getMonth() + 1,
+      now.getFullYear()
+    )
 
     const { data: txData } = await supabase
       .from('transactions')

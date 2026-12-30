@@ -104,11 +104,15 @@ export interface TransactionInput {
 
 export type TransactionTypeFilter = 'all' | TransactionType
 
-export interface TransactionFilters {
-  period: DashboardPeriod
-  customRange?: DateRange
-  type: TransactionTypeFilter
-}
+export type TransactionPeriod =
+  | 'today'
+  | 'yesterday'
+  | '3d'
+  | '4d'
+  | '7d'
+  | 'month'
+  | 'year'
+  | 'custom'
 
 export interface DailyTotal {
   day: string

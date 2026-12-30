@@ -2,9 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
-  ArrowDownRight,
   ArrowLeftRight,
-  ArrowUpRight,
   Plus,
   TrendingDown,
   TrendingUp,
@@ -12,6 +10,7 @@ import {
 import { BalanceCard } from '../../components/charts/BalanceCard'
 import { IncomeExpenseChart } from '../../components/charts/IncomeExpenseChart'
 import { MiniCategoryDonut } from '../../components/charts/MiniCategoryDonut'
+import { BudgetAlertCard } from '../../components/charts/BudgetAlertCard'
 import { BudgetOverviewCard } from '../../components/charts/BudgetOverviewCard'
 import { TopCategoriesList } from '../../components/analytics/TopCategoriesList'
 import { TransactionItem } from '../../components/transactions/TransactionItem'
@@ -20,8 +19,8 @@ import { useTransactionStore } from '../../store/transactionStore'
 import { useBudgetStore } from '../../store/budgetStore'
 import { useAuthStore } from '../../store/authStore'
 import { groupByCategory, toCategorySlices } from '../../lib/categoryAggregation'
-import { formatCurrency, formatDate, formatDayMonth, formatMonthYear } from '../../lib/formatters'
-import type { DashboardPeriod, DateRange } from '../../types'
+import { formatDate } from '../../lib/formatters'
+import type { DashboardPeriod, DateRange, TransactionPeriod } from '../../types'
 
 const PERIOD_TABS: { value: DashboardPeriod; label: string }[] = [
   { value: 'today', label: 'Today' },
@@ -31,21 +30,13 @@ const PERIOD_TABS: { value: DashboardPeriod; label: string }[] = [
   { value: 'custom', label: 'Custom' },
 ]
 
-function getPeriodLabel(period: DashboardPeriod, customRange: DateRange | null): string {
-  switch (period) {
-    case 'today':
-      return `Today, ${formatDayMonth()}`
-    case '7d':
-      return 'Last 7 Days'
-    case 'month':
-      return formatMonthYear()
-    case 'year':
-      return String(new Date().getFullYear())
-    case 'custom':
-      return customRange
-        ? `${formatDate(customRange.start)} – ${formatDate(customRange.end)}`
-        : 'Custom'
-  }
+// The same periods as the Transactions page names them.
+const TRANSACTIONS_PERIOD: Record<DashboardPeriod, TransactionPeriod> = {
+  today: 'today',
+  '7d': '7d',
+  month: 'month',
+  year: 'year',
+  custom: 'custom',
 }
 
 export function Dashboard() {
@@ -159,28 +150,32 @@ export function Dashboard() {
 
   return (
     <div className="flex flex-col gap-6 px-4 py-4">
-      <BalanceCard
-        balance={allTimeBalance}
-        income={income}
-        expense={expense}
-        periodLabel={getPeriodLabel(selectedPeriod, customRange)}
-      />
+      <BalanceCard balance={allTimeBalance} income={income} expense={expense} />
 
-      <div className="flex gap-2 overflow-x-auto">
-        {PERIOD_TABS.map((tab) => (
-          <button
-            key={tab.value}
-            onClick={() => handleTabClick(tab.value)}
-            className={`min-h-[36px] shrink-0 rounded-full px-4 py-1.5 text-sm font-medium ${
-              selectedPeriod === tab.value
-                ? 'bg-accent text-white'
-                : 'bg-card text-textsecondary'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+      <div>
+        <div className="flex gap-2 overflow-x-auto">
+          {PERIOD_TABS.map((tab) => (
+            <button
+              key={tab.value}
+              onClick={() => handleTabClick(tab.value)}
+              className={`min-h-[36px] shrink-0 rounded-full px-4 py-1.5 text-sm font-medium ${
+                selectedPeriod === tab.value
+                  ? 'bg-accent text-white'
+                  : 'bg-card text-textsecondary'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        {selectedPeriod === 'custom' && customRange && (
+          <p className="mt-2 px-1 text-xs text-textsecondary">
+            {formatDate(customRange.start)} – {formatDate(customRange.end)}
+          </p>
+        )}
       </div>
+
+      <BudgetAlertCard items={overview} />
 
       <div className="grid grid-cols-3 gap-3">
         <QuickAction
@@ -200,20 +195,18 @@ export function Dashboard() {
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-2xl bg-income/10 p-4">
-          <ArrowUpRight size={16} className="text-income" />
-          <p className="mt-2 text-xs text-income/80">Income</p>
-          <p className="truncate text-lg font-bold text-income">{formatCurrency(income)}</p>
-        </div>
-        <div className="rounded-2xl bg-expense/10 p-4">
-          <ArrowDownRight size={16} className="text-expense" />
-          <p className="mt-2 text-xs text-expense/80">Expense</p>
-          <p className="truncate text-lg font-bold text-expense">{formatCurrency(expense)}</p>
-        </div>
-      </div>
-
-      <TopCategoriesList items={topCategories.slice(0, 3)} />
+      <TopCategoriesList
+        items={topCategories.slice(0, 3)}
+        action={
+          <Link
+            to="/transactions"
+            state={{ period: TRANSACTIONS_PERIOD[selectedPeriod], customRange }}
+            className="text-sm text-accent"
+          >
+            See all →
+          </Link>
+        }
+      />
 
       <div>
         <div className="mb-2 flex items-center justify-between">

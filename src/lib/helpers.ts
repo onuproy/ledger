@@ -1,7 +1,24 @@
 import type { AnalyticsPeriod, DateRange, ExportPeriod } from '../types'
 
+/** The date as YYYY-MM-DD in the device's own time zone (toISOString would give the UTC day). */
 export function toDateOnly(date: Date): string {
-  return date.toISOString().slice(0, 10)
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
+}
+
+/** Reads YYYY-MM-DD as local midnight (new Date(string) would read it as UTC). */
+export function parseDateOnly(date: string): Date {
+  const [year, month, day] = date.slice(0, 10).split('-').map(Number)
+  return new Date(year, month - 1, day)
+}
+
+/** First and last day of a calendar month (month is 1-12). */
+export function getMonthRange(month: number, year: number): DateRange {
+  return {
+    start: toDateOnly(new Date(year, month - 1, 1)),
+    end: toDateOnly(new Date(year, month, 0)),
+  }
 }
 
 export function getRangeForPeriod(period: 'today' | '7d' | 'month' | 'year'): DateRange {

@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ArrowDownRight, ArrowUpRight, Plus, Search, Wallet } from 'lucide-react'
-import { TransactionItem } from '../../components/transactions/TransactionItem'
+import { CalendarDays, Plus, Search } from 'lucide-react'
+import { PeriodPicker } from '../../components/transactions/PeriodPicker'
+import { CategoryTiles } from '../../components/transactions/CategoryTiles'
+import { DayHistory } from '../../components/transactions/DayHistory'
 import { AddTransactionSheet } from '../../components/transactions/AddTransactionSheet'
 import type { EntryType } from '../../components/transactions/AddTransactionSheet'
 import { TransactionDetailModal } from '../../components/transactions/TransactionDetailModal'
@@ -10,58 +12,23 @@ import { CustomRangeModal } from '../../components/ui/CustomRangeModal'
 import { Toast, type ToastType } from '../../components/ui/Toast'
 import { useTransactionStore } from '../../store/transactionStore'
 import { useAuthStore } from '../../store/authStore'
-import { formatCurrency, formatGroupDate } from '../../lib/formatters'
-import type {
-  DashboardPeriod,
-  DateRange,
-  TransactionTypeFilter,
-  TransactionWithCategory,
-} from '../../types'
+import { formatCurrency } from '../../lib/formatters'
+import { getPeriodWindow } from '../../lib/transactionPeriods'
+import {
+  categoryKey,
+  groupByCategoryKey,
+  groupByDayAndCategory,
+  isTransfer,
+  sumByType,
+} from '../../lib/transactionGroups'
+import type { CategoryTotal } from '../../lib/transactionGroups'
+import type { DateRange, TransactionPeriod, TransactionWithCategory } from '../../types'
 
-const PERIOD_TABS: { value: DashboardPeriod; label: string }[] = [
-  { value: 'today', label: 'Today' },
-  { value: '7d', label: '7 Days' },
-  { value: 'month', label: 'Month' },
-  { value: 'year', label: 'Year' },
-  { value: 'custom', label: 'Custom' },
-]
-
-const TYPE_TABS: { value: TransactionTypeFilter; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'income', label: 'Income' },
-  { value: 'expense', label: 'Expense' },
-]
-
-function pillClass(active: boolean): string {
-  return `min-h-[36px] shrink-0 rounded-full px-4 py-1.5 text-sm font-medium ${
-    active ? 'bg-accent text-white' : 'bg-card text-textsecondary'
-  }`
-}
-
-interface TransactionGroup {
-  date: string
-  label: string
-  total: number
-  items: TransactionWithCategory[]
-}
-
-function groupTransactionsByDate(transactions: TransactionWithCategory[]): TransactionGroup[] {
-  const map = new Map<string, TransactionWithCategory[]>()
-  for (const t of transactions) {
-    const key = t.date.slice(0, 10)
-    const arr = map.get(key) ?? []
-    arr.push(t)
-    map.set(key, arr)
-  }
-
-  return Array.from(map.entries())
-    .sort(([a], [b]) => (a < b ? 1 : -1))
-    .map(([date, items]) => ({
-      date,
-      label: formatGroupDate(date),
-      total: items.reduce((sum, t) => sum + (t.type === 'income' ? t.amount : -t.amount), 0),
-      items,
-    }))
+interface TransactionsLocationState {
+  openAdd?: boolean
+  type?: string
+  period?: TransactionPeriod
+  customRange?: DateRange | null
 }
 
 export function Transactions() {
@@ -71,10 +38,15 @@ export function Transactions() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
 
-  const [selectedPeriod, setSelectedPeriod] = useState<DashboardPeriod>('today')
-  const [customRange, setCustomRange] = useState<DateRange | null>(null)
+  const initialState = location.state as TransactionsLocationState | null
+  const [period, setPeriod] = useState<TransactionPeriod>(initialState?.period ?? 'today')
+  const [offset, setOffset] = useState(0)
+  const [customRange, setCustomRange] = useState<DateRange | null>(
+    initialState?.customRange ?? null
+  )
   const [showCustomModal, setShowCustomModal] = useState(false)
-  const [selectedType, setSelectedType] = useState<TransactionTypeFilter>('all')
+  // Kept when the period changes, so the same categories can be compared across periods.
+  const [selectedCategories, setSelectedCategories] = useState<CategoryTotal[]>([])
 
   const [selectedTransaction, setSelectedTransaction] = useState<TransactionWithCategory | null>(
     null
@@ -88,23 +60,17 @@ export function Transactions() {
   const [isDeleting, setIsDeleting] = useState(false)
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
 
-  const sentinelRef = useRef<HTMLDivElement>(null)
-
   const isAuthLoading = useAuthStore((s) => s.isLoading)
   const userId = useAuthStore((s) => s.user?.id)
 
-  const income = useTransactionStore((s) => s.income)
-  const expense = useTransactionStore((s) => s.expense)
-  const fetchDashboardData = useTransactionStore((s) => s.fetchDashboardData)
   const list = useTransactionStore((s) => s.list)
-  const listHasMore = useTransactionStore((s) => s.listHasMore)
   const isListLoading = useTransactionStore((s) => s.isListLoading)
+  const listError = useTransactionStore((s) => s.listError)
   const fetchTransactions = useTransactionStore((s) => s.fetchTransactions)
-  const loadMoreTransactions = useTransactionStore((s) => s.loadMoreTransactions)
   const deleteTransaction = useTransactionStore((s) => s.deleteTransaction)
 
   useEffect(() => {
-    const state = location.state as { openAdd?: boolean; type?: string } | null
+    const state = location.state as TransactionsLocationState | null
     if (!state?.openAdd) return
 
     setEditingTransaction(null)
@@ -119,64 +85,83 @@ export function Transactions() {
     navigate(location.pathname, { replace: true, state: null })
   }, [location, navigate])
 
+  const { start, end, title, subtitle } = getPeriodWindow(period, offset, customRange)
+
+  const loadTransactions = useCallback(
+    () => fetchTransactions({ start, end }),
+    [fetchTransactions, start, end]
+  )
+
   useEffect(() => {
     // Wait for auth to resolve — on a hard reload landing directly on this
     // route, authStore.initialize() hasn't finished yet, so fetching
     // immediately would read a not-yet-populated user id and silently
     // zero everything out with no retry once auth actually resolves.
     if (isAuthLoading) return
-    if (selectedPeriod === 'custom' && !customRange) return
-    fetchDashboardData(selectedPeriod, customRange ?? undefined)
-  }, [isAuthLoading, userId, selectedPeriod, customRange, fetchDashboardData])
+    loadTransactions()
+  }, [isAuthLoading, userId, loadTransactions])
 
-  useEffect(() => {
-    if (isAuthLoading) return
-    if (selectedPeriod === 'custom' && !customRange) return
-    fetchTransactions(
-      { period: selectedPeriod, customRange: customRange ?? undefined, type: selectedType },
-      true
-    )
-  }, [isAuthLoading, userId, selectedPeriod, customRange, selectedType, fetchTransactions])
-
-  useEffect(() => {
-    const el = sentinelRef.current
-    if (!el) return
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting) loadMoreTransactions()
-      },
-      { rootMargin: '200px' }
-    )
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [loadMoreTransactions])
-
-  function handlePeriodClick(period: DashboardPeriod) {
-    if (period === 'custom') {
-      setShowCustomModal(true)
-      return
-    }
-    setSelectedPeriod(period)
+  function handlePeriodSelect(next: TransactionPeriod) {
+    setPeriod(next)
+    setOffset(0)
   }
 
   function handleApplyCustomRange(range: DateRange) {
     setCustomRange(range)
-    setSelectedPeriod('custom')
+    handlePeriodSelect('custom')
     setShowCustomModal(false)
   }
 
-  const filteredList = useMemo(() => {
+  function handleToggleCategory(item: CategoryTotal) {
+    setSelectedCategories((prev) =>
+      prev.some((c) => c.key === item.key)
+        ? prev.filter((c) => c.key !== item.key)
+        : [...prev, item]
+    )
+  }
+
+  const income = useMemo(() => sumByType(list, 'income'), [list])
+  const expense = useMemo(() => sumByType(list, 'expense'), [list])
+  const net = income - expense
+
+  const selectedKeys = useMemo(
+    () => new Set(selectedCategories.map((c) => c.key)),
+    [selectedCategories]
+  )
+
+  const categoryTotals = useMemo(() => {
+    const totals: CategoryTotal[] = groupByCategoryKey(list.filter((t) => !isTransfer(t)))
+    const usedKeys = new Set(totals.map((c) => c.key))
+    // A selected category stays visible at zero, so it can still be unselected.
+    const unused = selectedCategories.filter((c) => !usedKeys.has(c.key))
+    return [...totals, ...unused.map((c) => ({ ...c, amount: 0 }))]
+  }, [list, selectedCategories])
+
+  const history = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
-    if (!q) return list
     return list.filter(
       (t) =>
-        t.note.toLowerCase().includes(q) || (t.category?.name.toLowerCase().includes(q) ?? false)
+        (selectedKeys.size === 0 || (selectedKeys.has(categoryKey(t)) && !isTransfer(t))) &&
+        (!q ||
+          (t.note ?? '').toLowerCase().includes(q) ||
+          (t.category?.name.toLowerCase().includes(q) ?? false))
     )
-  }, [list, searchQuery])
+  }, [list, selectedKeys, searchQuery])
 
-  const groups = useMemo(() => groupTransactionsByDate(filteredList), [filteredList])
-  const net = income - expense
+  const days = useMemo(() => groupByDayAndCategory(history), [history])
+
+  const isFiltered = selectedCategories.length > 0
+  const selectedExpense = sumByType(history, 'expense')
+  const selectedIncome = sumByType(history, 'income')
+  const selectedTotal = [
+    (selectedExpense > 0 || selectedIncome === 0) && formatCurrency(selectedExpense),
+    selectedIncome > 0 && `+${formatCurrency(selectedIncome)}`,
+  ]
+    .filter(Boolean)
+    .join(' and ')
+  const historySubtitle = isFiltered
+    ? `${selectedCategories.map((c) => c.name).join(', ')}: ${selectedTotal}`
+    : 'All categories'
 
   async function handleConfirmDelete() {
     if (!deleteTarget) return
@@ -192,14 +177,6 @@ export function Transactions() {
     setToast({ message: 'Transaction deleted', type: 'success' })
   }
 
-  function refreshAfterMutation() {
-    fetchDashboardData(selectedPeriod, customRange ?? undefined)
-    fetchTransactions(
-      { period: selectedPeriod, customRange: customRange ?? undefined, type: selectedType },
-      true
-    )
-  }
-
   return (
     <div className="relative flex flex-col gap-4 px-4 py-4">
       <div className="sticky top-14 z-10 -mx-4 flex flex-col gap-2 bg-surface px-4 pb-2 pt-1">
@@ -213,6 +190,16 @@ export function Transactions() {
                 aria-label="Search"
               >
                 <Search size={20} />
+              </button>
+              <button
+                onClick={() => setShowCustomModal(true)}
+                aria-pressed={period === 'custom'}
+                className={`flex h-10 w-10 items-center justify-center rounded-full ${
+                  period === 'custom' ? 'bg-accent text-white' : 'text-textsecondary'
+                }`}
+                aria-label="Choose dates"
+              >
+                <CalendarDays size={20} />
               </button>
             </div>
           </div>
@@ -243,98 +230,90 @@ export function Transactions() {
           </div>
         )}
 
-        <div className="flex flex-col gap-2">
-          <div className="flex gap-2 overflow-x-auto px-1 py-1">
-            {PERIOD_TABS.map((tab) => (
-              <button
-                key={tab.value}
-                onClick={() => handlePeriodClick(tab.value)}
-                className={pillClass(selectedPeriod === tab.value)}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-          <div className="flex gap-2 overflow-x-auto px-1 py-1">
-            {TYPE_TABS.map((tab) => (
-              <button
-                key={tab.value}
-                onClick={() => setSelectedType(tab.value)}
-                className={pillClass(selectedType === tab.value)}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        </div>
+        <PeriodPicker
+          period={period}
+          title={title}
+          subtitle={subtitle}
+          isCurrent={offset === 0}
+          onSelect={handlePeriodSelect}
+          onPrevious={() => setOffset((o) => o + 1)}
+          onNext={() => setOffset((o) => Math.max(0, o - 1))}
+        />
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
-        <div className="rounded-2xl bg-income/10 p-3">
-          <ArrowUpRight size={16} className="text-income" />
-          <p className="mt-2 text-xs text-income/80">Income</p>
-          <p className="truncate text-sm font-semibold text-income">{formatCurrency(income)}</p>
+      {listError ? (
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-border bg-card px-4 py-10 text-center">
+          <p className="text-sm text-textsecondary">Couldn't load transactions</p>
+          <button onClick={loadTransactions} className="min-h-[44px] px-4 text-sm text-accent">
+            Try again
+          </button>
         </div>
-        <div className="rounded-2xl bg-expense/10 p-3">
-          <ArrowDownRight size={16} className="text-expense" />
-          <p className="mt-2 text-xs text-expense/80">Expense</p>
-          <p className="truncate text-sm font-semibold text-expense">{formatCurrency(expense)}</p>
+      ) : isAuthLoading || (isListLoading && list.length === 0) ? (
+        <div className="flex animate-pulse flex-col gap-4">
+          <div className="h-20 rounded-2xl bg-card" />
+          <div className="h-32 rounded-2xl bg-card" />
+          <div className="h-40 rounded-2xl bg-card" />
         </div>
-        <div className="rounded-2xl bg-accent/10 p-3">
-          <Wallet size={16} className="text-accent" />
-          <p className="mt-2 text-xs text-accent/80">Net</p>
-          <p className="truncate text-sm font-semibold text-accent">
-            {net < 0 ? '-' : ''}
-            {formatCurrency(net)}
-          </p>
-        </div>
-      </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-3 gap-2 rounded-2xl border border-border bg-card p-4">
+            <SummaryValue label="Expense" value={formatCurrency(expense)} className="text-expense" />
+            <SummaryValue label="Income" value={formatCurrency(income)} className="text-income" />
+            <SummaryValue
+              label="Left over"
+              value={`${net < 0 ? '-' : ''}${formatCurrency(net)}`}
+              className="text-textprimary"
+            />
+          </div>
 
-      <div className="flex flex-col gap-4 pb-4">
-        {groups.map((group) => (
-          <div key={group.date}>
-            <div className="mb-1 flex items-center justify-between px-1">
-              <span className="text-sm font-medium text-textsecondary">{group.label}</span>
-              <span
-                className={`text-sm font-medium ${
-                  group.total >= 0 ? 'text-income' : 'text-expense'
-                }`}
-              >
-                {group.total >= 0 ? '+' : '-'}
-                {formatCurrency(group.total)}
-              </span>
+          <CategoryTiles
+            title="Expense"
+            items={categoryTotals.filter((c) => c.type === 'expense')}
+            selectedKeys={selectedKeys}
+            onToggle={handleToggleCategory}
+          />
+          <CategoryTiles
+            title="Income"
+            items={categoryTotals.filter((c) => c.type === 'income')}
+            selectedKeys={selectedKeys}
+            onToggle={handleToggleCategory}
+          />
+
+          {(list.length > 0 || isFiltered) && (
+            <div className="flex min-h-[44px] items-center justify-between gap-3 px-1">
+              <div className="min-w-0">
+                <h2 className="text-lg font-semibold text-textprimary">History</h2>
+                <p className="text-sm text-textsecondary">{historySubtitle}</p>
+              </div>
+              {isFiltered && (
+                <button
+                  onClick={() => setSelectedCategories([])}
+                  className="min-h-[44px] shrink-0 rounded-full bg-card px-4 text-sm font-medium text-accent"
+                >
+                  Show all
+                </button>
+              )}
             </div>
-            <div className="divide-y divide-border rounded-2xl border border-border bg-card px-4">
-              {group.items.map((t) => (
-                <TransactionItem
-                  key={t.id}
-                  transaction={t}
-                  onClick={() => setSelectedTransaction(t)}
-                  onDelete={() => setDeleteTarget(t)}
-                />
-              ))}
-            </div>
+          )}
+
+          <div className="flex flex-col gap-4 pb-20">
+            {days.map((day) => (
+              <DayHistory
+                key={day.date}
+                day={day}
+                onOpen={setSelectedTransaction}
+                onDelete={setDeleteTarget}
+              />
+            ))}
+
+            {days.length === 0 && (
+              <div className="rounded-2xl border border-border bg-card px-4 py-10 text-center">
+                <p className="text-sm text-textsecondary">No transactions found</p>
+              </div>
+            )}
           </div>
-        ))}
-
-        {groups.length === 0 && !isListLoading && (
-          <div className="rounded-2xl border border-border bg-card px-4 py-10 text-center">
-            <p className="text-sm text-textsecondary">No transactions found</p>
-          </div>
-        )}
-
-        {isListLoading && (
-          <p className="py-2 text-center text-sm text-textsecondary">Loading…</p>
-        )}
-
-        {!listHasMore && !isListLoading && groups.length > 0 && (
-          <p className="py-2 text-center text-xs text-textsecondary/70">
-            You've reached the end
-          </p>
-        )}
-
-        <div ref={sentinelRef} className="h-1" />
-      </div>
+        </>
+      )}
 
       <div className="pointer-events-none fixed inset-x-0 bottom-20 z-40 mx-auto flex max-w-[430px] justify-end px-4">
         <button
@@ -368,7 +347,7 @@ export function Transactions() {
             setPendingType(undefined)
           }}
           onSaved={() => {
-            refreshAfterMutation()
+            loadTransactions()
             setToast({
               message: editingTransaction ? 'Transaction updated' : 'Transaction added',
               type: 'success',
@@ -387,7 +366,7 @@ export function Transactions() {
           }}
           onDeleted={() => {
             setSelectedTransaction(null)
-            refreshAfterMutation()
+            loadTransactions()
             setToast({ message: 'Transaction deleted', type: 'success' })
           }}
         />
@@ -406,6 +385,21 @@ export function Transactions() {
       {toast && (
         <Toast message={toast.message} type={toast.type} onDismiss={() => setToast(null)} />
       )}
+    </div>
+  )
+}
+
+interface SummaryValueProps {
+  label: string
+  value: string
+  className: string
+}
+
+function SummaryValue({ label, value, className }: SummaryValueProps) {
+  return (
+    <div className="min-w-0">
+      <p className="text-xs text-textsecondary">{label}</p>
+      <p className={`mt-1 truncate text-sm font-semibold ${className}`}>{value}</p>
     </div>
   )
 }

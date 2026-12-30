@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
-import { getRangeForAnalyticsPeriod } from '../lib/helpers'
+import { fetchAllRows } from '../lib/fetchAllRows'
+import { getMonthRange, getRangeForAnalyticsPeriod } from '../lib/helpers'
+import { isTransfer } from '../lib/transactionGroups'
 import { formatDate, formatDayAbbrev } from '../lib/formatters'
 import { useAuthStore } from './authStore'
 import { calculateIncome, calculateExpense } from './transactionStore'
@@ -255,20 +257,24 @@ export const useAnalyticsStore = create<AnalyticsState>((set, get) => ({
 
     const range = getRangeForAnalyticsPeriod(period)
 
-    const { data, error } = await supabase
-      .from('transactions')
-      .select('*, category:categories(*)')
-      .eq('user_id', userId)
-      .gte('date', range.start)
-      .lte('date', range.end)
-      .order('date', { ascending: true })
+    const rows = await fetchAllRows<TransactionWithCategory>((from, to) =>
+      supabase
+        .from('transactions')
+        .select('*, category:categories(*)')
+        .eq('user_id', userId)
+        .gte('date', range.start)
+        .lte('date', range.end)
+        .order('date', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to)
+    )
 
-    if (error || !data) {
+    if (!rows) {
       set({ isLoading: false })
       return
     }
 
-    const transactions = data as unknown as TransactionWithCategory[]
+    const transactions = rows.filter((t) => !isTransfer(t))
 
     set({
       totalIncome: calculateIncome(transactions),
@@ -288,27 +294,33 @@ export const useAnalyticsStore = create<AnalyticsState>((set, get) => ({
     if (!userId) return
 
     const now = new Date()
-    const thisMonthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10)
-    const thisMonthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0)
-      .toISOString()
-      .slice(0, 10)
     const lastMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1)
-    const lastMonthStart = lastMonthDate.toISOString().slice(0, 10)
-    const lastMonthEnd = new Date(lastMonthDate.getFullYear(), lastMonthDate.getMonth() + 1, 0)
-      .toISOString()
-      .slice(0, 10)
+    const { start: thisMonthStart, end: thisMonthEnd } = getMonthRange(
+      now.getMonth() + 1,
+      now.getFullYear()
+    )
+    const { start: lastMonthStart, end: lastMonthEnd } = getMonthRange(
+      lastMonthDate.getMonth() + 1,
+      lastMonthDate.getFullYear()
+    )
 
-    const { data } = await supabase
-      .from('transactions')
-      .select('amount, date')
-      .eq('user_id', userId)
-      .eq('type', 'expense')
-      .gte('date', lastMonthStart)
-      .lte('date', thisMonthEnd)
+    const rows = await fetchAllRows<TransactionWithCategory>((from, to) =>
+      supabase
+        .from('transactions')
+        .select('*, category:categories(*)')
+        .eq('user_id', userId)
+        .eq('type', 'expense')
+        .gte('date', lastMonthStart)
+        .lte('date', thisMonthEnd)
+        .order('id', { ascending: true })
+        .range(from, to)
+    )
+    if (!rows) return
 
     let thisMonthExpense = 0
     let lastMonthExpense = 0
-    for (const t of (data ?? []) as { amount: number; date: string }[]) {
+    for (const t of rows) {
+      if (isTransfer(t)) continue
       if (t.date >= thisMonthStart && t.date <= thisMonthEnd) thisMonthExpense += t.amount
       else if (t.date >= lastMonthStart && t.date <= lastMonthEnd) lastMonthExpense += t.amount
     }

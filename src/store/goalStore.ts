@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
+import { toDateOnly } from '../lib/helpers'
 import { useAuthStore } from './authStore'
 import type { Goal, GoalInput } from '../types'
 
@@ -131,7 +132,7 @@ export const useGoalStore = create<GoalState>((set, get) => ({
           type: 'expense',
           amount,
           note: note || `Added to ${goal.name}`,
-          date: new Date().toISOString().slice(0, 10),
+          date: toDateOnly(new Date()),
           time: new Date().toTimeString().slice(0, 5),
           receipt_url: null,
         })

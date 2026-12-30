@@ -8,8 +8,8 @@
 
 - 🔐 **Auth** — Email login, register, forgot password, onboarding flow
 - 🏠 **Dashboard** — Animated balance card, income/expense summary, date range filters (Today / 7 Days / Month / Year / Custom)
-- 💸 **Transactions** — Quick-add bottom sheet with keypad, categories, accounts, receipts; search, filter, edit, swipe-to-delete
-- 🎯 **Budgets** — Monthly budgets per category with progress bars, over-budget alerts, edit & delete
+- 💸 **Transactions** — Category totals for any period (Today to Year, or custom dates), tap categories to filter the history; quick-add bottom sheet with keypad, accounts, receipts; search, edit, swipe-to-delete
+- 🎯 **Budgets** — Monthly budgets per category with progress bars, over-budget alerts on the home page, edit & delete
 - ⭐ **Goals** — Savings goals with contribution tracking & deadlines
 - 📊 **Analytics** — Income/Expense tabs, weekly bar charts, interactive donut chart (click-to-expand segments), compact amounts (৳6.7K)
 - 🔁 **Transfers** — Move money between accounts (Cash, Bkash, Card)

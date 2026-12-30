@@ -1,4 +1,5 @@
 import type { Category, CategorySlice, TopCategoryItem, TransactionWithCategory } from '../types'
+import { isTransfer } from './transactionGroups'
 
 const OTHERS_COLOR = '#6b7280'
 const OTHERS_LABEL = 'Others'
@@ -8,7 +9,7 @@ export function groupByCategory(transactions: TransactionWithCategory[]): TopCat
   const totals = new Map<string, { category: Category; amount: number }>()
 
   for (const t of transactions) {
-    if (t.type !== 'expense' || !t.category) continue
+    if (t.type !== 'expense' || !t.category || isTransfer(t)) continue
     const existing = totals.get(t.category_id)
     if (existing) existing.amount += t.amount
     else totals.set(t.category_id, { category: t.category, amount: t.amount })

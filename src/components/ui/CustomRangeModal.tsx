@@ -56,7 +56,7 @@ export function CustomRangeModal({ initial, onApply, onClose }: CustomRangeModal
           </button>
           <button
             disabled={!start || !end}
-            onClick={() => start && end && onApply({ start, end })}
+            onClick={() => start && end && onApply(start <= end ? { start, end } : { start: end, end: start })}
             className="min-h-[48px] flex-1 rounded-lg bg-accent font-medium text-white disabled:opacity-50"
           >
             Apply

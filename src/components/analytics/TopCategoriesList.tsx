@@ -1,8 +1,10 @@
+import type { ReactNode } from 'react'
 import { formatCurrency } from '../../lib/formatters'
 import type { TopCategoryItem } from '../../types'
 
 interface TopCategoriesListProps {
   items: TopCategoryItem[]
+  action?: ReactNode
 }
 
 const MEDALS = ['🥇', '🥈', '🥉']
@@ -12,12 +14,15 @@ function rankLabel(index: number): string {
   return `${index + 1}th`
 }
 
-export function TopCategoriesList({ items }: TopCategoriesListProps) {
+export function TopCategoriesList({ items, action }: TopCategoriesListProps) {
   const maxAmount = items[0]?.amount ?? 0
 
   return (
     <div className="rounded-2xl border border-border bg-card p-4">
-      <h2 className="mb-3 text-sm font-medium text-textprimary">Top Categories</h2>
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="text-sm font-medium text-textprimary">Top Categories</h2>
+        {action}
+      </div>
 
       {items.length === 0 ? (
         <p className="py-4 text-center text-sm text-textsecondary">No expenses this period</p>

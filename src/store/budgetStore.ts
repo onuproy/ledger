@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
+import { fetchAllRows } from '../lib/fetchAllRows'
+import { getMonthRange } from '../lib/helpers'
 import { useAuthStore } from './authStore'
 import type {
   Budget,
@@ -35,6 +37,28 @@ interface BudgetOverviewState {
 // recurring auto-copy this session, so it only runs once per month visited.
 const ensuredRecurringKeys = new Set<string>()
 
+/**
+ * Recurring budgets that the given month doesn't have yet: the latest earlier
+ * one for each category without a budget of its own.
+ */
+function missingRecurringBudgets<T extends Budget>(
+  recurring: T[],
+  existingCategoryIds: Set<string>,
+  month: number,
+  year: number
+): T[] {
+  const latestByCategory = new Map<string, T>()
+  for (const b of recurring) {
+    const isEarlier = b.year < year || (b.year === year && b.month < month)
+    if (!isEarlier || existingCategoryIds.has(b.category_id)) continue
+    const latest = latestByCategory.get(b.category_id)
+    if (!latest || b.year > latest.year || (b.year === latest.year && b.month > latest.month)) {
+      latestByCategory.set(b.category_id, b)
+    }
+  }
+  return Array.from(latestByCategory.values())
+}
+
 export const useBudgetStore = create<BudgetOverviewState>((set) => ({
   overview: [],
   isLoading: false,
@@ -56,10 +80,9 @@ export const useBudgetStore = create<BudgetOverviewState>((set) => ({
     const now = new Date()
     const month = now.getMonth() + 1
     const year = now.getFullYear()
-    const monthStart = new Date(year, month - 1, 1).toISOString().slice(0, 10)
-    const monthEnd = new Date(year, month, 0).toISOString().slice(0, 10)
+    const { start: monthStart, end: monthEnd } = getMonthRange(month, year)
 
-    const [budgetsRes, transactionsRes] = await Promise.all([
+    const [budgetsRes, recurringRes, transactions] = await Promise.all([
       supabase
         .from('budgets')
         .select('*, category:categories(*)')
@@ -67,26 +90,45 @@ export const useBudgetStore = create<BudgetOverviewState>((set) => ({
         .eq('month', month)
         .eq('year', year),
       supabase
-        .from('transactions')
-        .select('category_id, amount, type')
+        .from('budgets')
+        .select('*, category:categories(*)')
         .eq('user_id', userId)
-        .eq('type', 'expense')
-        .gte('date', monthStart)
-        .lte('date', monthEnd),
+        .eq('is_recurring', true),
+      fetchAllRows<Pick<Transaction, 'category_id' | 'amount'>>((from, to) =>
+        supabase
+          .from('transactions')
+          .select('category_id, amount')
+          .eq('user_id', userId)
+          .eq('type', 'expense')
+          .gte('date', monthStart)
+          .lte('date', monthEnd)
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
     ])
 
-    if (budgetsRes.error || !budgetsRes.data) {
+    if (budgetsRes.error || !budgetsRes.data || !transactions) {
       set({ isLoading: false })
       return
     }
 
     const spentByCategory = new Map<string, number>()
-    const transactions = (transactionsRes.data ?? []) as Pick<Transaction, 'category_id' | 'amount' | 'type'>[]
     for (const t of transactions) {
       spentByCategory.set(t.category_id, (spentByCategory.get(t.category_id) ?? 0) + t.amount)
     }
 
-    const budgets = budgetsRes.data as unknown as (Budget & { category: Category | null })[]
+    type BudgetRow = Budget & { category: Category | null }
+    const saved = budgetsRes.data as unknown as BudgetRow[]
+    // Recurring budgets are only copied into a new month when the Budget page
+    // is opened, so include the ones still waiting to be copied.
+    const budgets = saved.concat(
+      missingRecurringBudgets(
+        (recurringRes.data ?? []) as unknown as BudgetRow[],
+        new Set(saved.map((b) => b.category_id)),
+        month,
+        year
+      )
+    )
     const overview: BudgetOverviewItem[] = budgets
       .filter((b): b is Budget & { category: Category } => b.category !== null)
       .map((b) => ({
@@ -107,10 +149,9 @@ export const useBudgetStore = create<BudgetOverviewState>((set) => ({
 
     set({ isScreenLoading: true })
 
-    const monthStart = new Date(year, month - 1, 1).toISOString().slice(0, 10)
-    const monthEnd = new Date(year, month, 0).toISOString().slice(0, 10)
+    const { start: monthStart, end: monthEnd } = getMonthRange(month, year)
 
-    const [categoriesRes, budgetsRes, transactionsRes] = await Promise.all([
+    const [categoriesRes, budgetsRes, transactions] = await Promise.all([
       supabase
         .from('categories')
         .select('*')
@@ -123,13 +164,17 @@ export const useBudgetStore = create<BudgetOverviewState>((set) => ({
         .eq('user_id', userId)
         .eq('month', month)
         .eq('year', year),
-      supabase
-        .from('transactions')
-        .select('category_id, amount')
-        .eq('user_id', userId)
-        .eq('type', 'expense')
-        .gte('date', monthStart)
-        .lte('date', monthEnd),
+      fetchAllRows<Pick<Transaction, 'category_id' | 'amount'>>((from, to) =>
+        supabase
+          .from('transactions')
+          .select('category_id, amount')
+          .eq('user_id', userId)
+          .eq('type', 'expense')
+          .gte('date', monthStart)
+          .lte('date', monthEnd)
+          .order('id', { ascending: true })
+          .range(from, to)
+      ),
     ])
 
     if (categoriesRes.error || !categoriesRes.data) {
@@ -143,7 +188,7 @@ export const useBudgetStore = create<BudgetOverviewState>((set) => ({
     }
 
     const spentByCategory = new Map<string, number>()
-    for (const t of (transactionsRes.data ?? []) as { category_id: string; amount: number }[]) {
+    for (const t of transactions ?? []) {
       spentByCategory.set(t.category_id, (spentByCategory.get(t.category_id) ?? 0) + t.amount)
     }
 
@@ -252,28 +297,20 @@ export const useBudgetStore = create<BudgetOverviewState>((set) => ({
       (existingRes.data ?? []).map((b: { category_id: string }) => b.category_id)
     )
 
-    const isEarlier = (b: Budget) => b.year < year || (b.year === year && b.month < month)
-
-    const latestByCategory = new Map<string, Budget>()
-    for (const b of (recurringRes.data ?? []) as Budget[]) {
-      if (!isEarlier(b)) continue
-      const latest = latestByCategory.get(b.category_id)
-      if (!latest || b.year > latest.year || (b.year === latest.year && b.month > latest.month)) {
-        latestByCategory.set(b.category_id, b)
-      }
-    }
-
-    const toInsert = Array.from(latestByCategory.values())
-      .filter((b) => !existingCategoryIds.has(b.category_id))
-      .map((b) => ({
-        user_id: userId,
-        category_id: b.category_id,
-        amount: b.amount,
-        period: b.period,
-        is_recurring: true,
-        month,
-        year,
-      }))
+    const toInsert = missingRecurringBudgets(
+      (recurringRes.data ?? []) as Budget[],
+      existingCategoryIds,
+      month,
+      year
+    ).map((b) => ({
+      user_id: userId,
+      category_id: b.category_id,
+      amount: b.amount,
+      period: b.period,
+      is_recurring: true,
+      month,
+      year,
+    }))
 
     if (toInsert.length === 0) return
 

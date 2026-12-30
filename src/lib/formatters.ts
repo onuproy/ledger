@@ -1,5 +1,6 @@
 import { useProfileStore } from '../store/profileStore'
 import { useUiStore } from '../store/uiStore'
+import { parseDateOnly, toDateOnly } from './helpers'
 
 const CURRENCY_SYMBOLS: Record<string, string> = {
   BDT: '৳',
@@ -76,23 +77,21 @@ export function formatTime(time: string): string {
   return `${displayHours}:${String(minutes).padStart(2, '0')} ${period}`
 }
 
-function toDateKey(date: string | Date): string {
-  const d = typeof date === 'string' ? new Date(date) : date
-  return d.toISOString().slice(0, 10)
+export function formatDayMonthShort(date: Date): string {
+  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(date)
 }
 
-export function formatGroupDate(date: string | Date): string {
-  const key = toDateKey(date)
-  const today = new Date()
-  const yesterday = new Date(today)
-  yesterday.setDate(yesterday.getDate() - 1)
+/** Day heading for a YYYY-MM-DD date, e.g. "Today, 31 Dec" or "Mon, 28 Dec". */
+export function formatGroupDate(date: string): string {
+  const day = parseDateOnly(date)
+  const now = new Date()
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+  const key = toDateOnly(day)
 
-  if (key === toDateKey(today)) return 'Today'
-  if (key === toDateKey(yesterday)) return 'Yesterday'
+  let prefix = new Intl.DateTimeFormat('en-GB', { weekday: 'short' }).format(day)
+  if (key === toDateOnly(now)) prefix = 'Today'
+  else if (key === toDateOnly(yesterday)) prefix = 'Yesterday'
 
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  }).format(typeof date === 'string' ? new Date(date) : date)
+  const year = day.getFullYear() === now.getFullYear() ? '' : ` ${day.getFullYear()}`
+  return `${prefix}, ${formatDayMonthShort(day)}${year}`
 }

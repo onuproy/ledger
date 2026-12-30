@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
+import { fetchAllRows } from '../lib/fetchAllRows'
+import { isTransfer } from '../lib/transactionGroups'
 import { getRangeForPeriod, getLast7DaysRange, getRangeForExportPeriod } from '../lib/helpers'
 import { formatDayAbbrev } from '../lib/formatters'
 import type { ParsedCsvRow } from '../lib/csv'
@@ -11,13 +13,15 @@ import type {
   ExportFilters,
   IncomeExpensePoint,
   Transaction,
-  TransactionFilters,
   TransactionInput,
   TransactionWithCategory,
   TransferInput,
 } from '../types'
 
-const PAGE_SIZE = 20
+// Only the newest request may write its result, so switching periods quickly
+// can't leave an older period's data on screen.
+let latestDashboardRequest = 0
+let latestListRequest = 0
 
 interface TransactionState {
   // Dashboard summary data
@@ -35,14 +39,12 @@ interface TransactionState {
   allTimeBalance: number
   fetchAllTimeBalance: () => Promise<void>
 
-  // Transactions list screen: paginated, filtered
+  // Transactions screen: every transaction in the chosen date range
   list: TransactionWithCategory[]
-  listHasMore: boolean
-  listOffset: number
+  listRange: DateRange | null
   isListLoading: boolean
-  listFilters: TransactionFilters | null
-  fetchTransactions: (filters: TransactionFilters, reset?: boolean) => Promise<void>
-  loadMoreTransactions: () => Promise<void>
+  listError: boolean
+  fetchTransactions: (range: DateRange) => Promise<void>
 
   // Mutations
   uploadReceipt: (file: File) => Promise<string | null>
@@ -187,12 +189,12 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
   allTimeBalance: 0,
 
   list: [],
-  listHasMore: true,
-  listOffset: 0,
+  listRange: null,
   isListLoading: false,
-  listFilters: null,
+  listError: false,
 
   fetchDashboardData: async (period, customRange) => {
+    const request = ++latestDashboardRequest
     const userId = useAuthStore.getState().user?.id
     if (!userId) {
       set({
@@ -218,30 +220,37 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
     const start = [periodRange.start, last7.start, thisMonth.start].sort()[0]
     const end = sortedEnds[sortedEnds.length - 1]
 
-    const { data, error } = await supabase
-      .from('transactions')
-      .select('*, category:categories(*)')
-      .eq('user_id', userId)
-      .gte('date', start)
-      .lte('date', end)
-      .order('date', { ascending: false })
+    const fetched = await fetchAllRows<TransactionWithCategory>((from, to) =>
+      supabase
+        .from('transactions')
+        .select('*, category:categories(*)')
+        .eq('user_id', userId)
+        .gte('date', start)
+        .lte('date', end)
+        .order('date', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+    )
 
-    if (error || !data) {
+    if (request !== latestDashboardRequest) return
+    if (!fetched) {
       set({ isLoading: false })
       return
     }
 
-    const fetched = data as unknown as TransactionWithCategory[]
+    const counted = fetched.filter((t) => !isTransfer(t))
     const periodTransactions = fetched.filter(
       (t) => t.date >= periodRange.start && t.date <= periodRange.end
     )
 
+    const countedInPeriod = periodTransactions.filter((t) => !isTransfer(t))
+
     set({
       transactions: periodTransactions,
-      income: calculateIncome(periodTransactions),
-      expense: calculateExpense(periodTransactions),
-      dailyTotals: groupByDay(fetched),
-      weeklyIncomeExpense: groupByWeekOfMonth(fetched),
+      income: calculateIncome(countedInPeriod),
+      expense: calculateExpense(countedInPeriod),
+      dailyTotals: groupByDay(counted),
+      weeklyIncomeExpense: groupByWeekOfMonth(counted),
       isLoading: false,
     })
   },
@@ -253,71 +262,56 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
       return
     }
 
-    const { data, error } = await supabase
-      .from('transactions')
-      .select('type, amount')
-      .eq('user_id', userId)
+    const rows = await fetchAllRows<Pick<Transaction, 'type' | 'amount'>>((from, to) =>
+      supabase
+        .from('transactions')
+        .select('type, amount')
+        .eq('user_id', userId)
+        .order('id', { ascending: true })
+        .range(from, to)
+    )
 
-    if (error || !data) return
+    if (!rows) return
 
-    const rows = data as { type: 'income' | 'expense'; amount: number }[]
     const totalIncome = rows.filter((t) => t.type === 'income').reduce((sum, t) => sum + t.amount, 0)
     const totalExpense = rows.filter((t) => t.type === 'expense').reduce((sum, t) => sum + t.amount, 0)
 
     set({ allTimeBalance: totalIncome - totalExpense })
   },
 
-  fetchTransactions: async (filters, reset = true) => {
+  fetchTransactions: async (range) => {
+    const request = ++latestListRequest
     const userId = useAuthStore.getState().user?.id
     if (!userId) {
-      set({ list: [], listHasMore: false, listOffset: 0, listFilters: filters })
+      set({ list: [], listRange: range, isListLoading: false, listError: false })
       return
     }
 
-    set({ isListLoading: true, listFilters: filters })
-    if (reset) set({ list: [], listOffset: 0, listHasMore: true })
+    const previous = get().listRange
+    const sameRange = previous?.start === range.start && previous?.end === range.end
+    set({
+      listRange: range,
+      isListLoading: true,
+      listError: false,
+      // Keep rows on screen while refreshing the same dates; clear them for new dates.
+      ...(sameRange ? {} : { list: [] }),
+    })
 
-    const offset = reset ? 0 : get().listOffset
-    const range =
-      filters.period === 'custom' && filters.customRange
-        ? filters.customRange
-        : getRangeForPeriod(filters.period === 'custom' ? 'month' : filters.period)
+    const rows = await fetchAllRows<TransactionWithCategory>((from, to) =>
+      supabase
+        .from('transactions')
+        .select('*, category:categories(*), account:accounts(*)')
+        .eq('user_id', userId)
+        .gte('date', range.start)
+        .lte('date', range.end)
+        .order('date', { ascending: false })
+        .order('time', { ascending: false, nullsFirst: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+    )
 
-    let query = supabase
-      .from('transactions')
-      .select('*, category:categories(*), account:accounts(*)')
-      .eq('user_id', userId)
-      .gte('date', range.start)
-      .lte('date', range.end)
-      .order('date', { ascending: false })
-      .order('id', { ascending: false })
-      .range(offset, offset + PAGE_SIZE - 1)
-
-    if (filters.type !== 'all') {
-      query = query.eq('type', filters.type)
-    }
-
-    const { data, error } = await query
-
-    if (error || !data) {
-      set({ isListLoading: false })
-      return
-    }
-
-    const fetched = data as unknown as TransactionWithCategory[]
-
-    set((state) => ({
-      list: reset ? fetched : [...state.list, ...fetched],
-      listOffset: offset + fetched.length,
-      listHasMore: fetched.length === PAGE_SIZE,
-      isListLoading: false,
-    }))
-  },
-
-  loadMoreTransactions: async () => {
-    const { listFilters, listHasMore, isListLoading } = get()
-    if (!listFilters || !listHasMore || isListLoading) return
-    await get().fetchTransactions(listFilters, false)
+    if (request !== latestListRequest) return
+    set(rows ? { list: rows, isListLoading: false } : { isListLoading: false, listError: true })
   },
 
   uploadReceipt: async (file) => {
@@ -447,21 +441,24 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
 
     const range = getRangeForExportPeriod(filters.period, filters.customRange)
 
-    let query = supabase
-      .from('transactions')
-      .select('*, category:categories(*), account:accounts(*)')
-      .eq('user_id', userId)
-      .gte('date', range.start)
-      .lte('date', range.end)
-      .order('date', { ascending: false })
+    const rows = await fetchAllRows<TransactionWithCategory>((from, to) => {
+      let query = supabase
+        .from('transactions')
+        .select('*, category:categories(*), account:accounts(*)')
+        .eq('user_id', userId)
+        .gte('date', range.start)
+        .lte('date', range.end)
 
-    if (filters.type !== 'all') query = query.eq('type', filters.type)
-    if (filters.accountId) query = query.eq('account_id', filters.accountId)
+      if (filters.type !== 'all') query = query.eq('type', filters.type)
+      if (filters.accountId) query = query.eq('account_id', filters.accountId)
 
-    const { data, error } = await query
-    if (error || !data) return []
+      return query
+        .order('date', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+    })
 
-    return data as unknown as TransactionWithCategory[]
+    return rows ?? []
   },
 
   importTransactions: async (rows) => {
@@ -530,8 +527,6 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
       income: 0,
       expense: 0,
       dailyTotals: groupByDay([]),
-      listOffset: 0,
-      listHasMore: true,
       allTimeBalance: 0,
     })
 
