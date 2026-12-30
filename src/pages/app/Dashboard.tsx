@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   ArrowLeftRight,
+  CalendarDays,
   Plus,
   TrendingDown,
   TrendingUp,
@@ -27,7 +28,6 @@ const PERIOD_TABS: { value: DashboardPeriod; label: string }[] = [
   { value: '7d', label: '7 Days' },
   { value: 'month', label: 'Month' },
   { value: 'year', label: 'Year' },
-  { value: 'custom', label: 'Custom' },
 ]
 
 // The same periods as the Transactions page names them.
@@ -103,14 +103,6 @@ export function Dashboard() {
     fetchAllTimeBalance,
   ])
 
-  function handleTabClick(period: DashboardPeriod) {
-    if (period === 'custom') {
-      setShowCustomModal(true)
-      return
-    }
-    setSelectedPeriod(period)
-  }
-
   function handleApplyCustomRange(range: DateRange) {
     setCustomRange(range)
     setSelectedPeriod('custom')
@@ -153,12 +145,13 @@ export function Dashboard() {
       <BalanceCard balance={allTimeBalance} income={income} expense={expense} />
 
       <div>
-        <div className="flex gap-2 overflow-x-auto">
+        <div className="flex gap-2">
           {PERIOD_TABS.map((tab) => (
             <button
               key={tab.value}
-              onClick={() => handleTabClick(tab.value)}
-              className={`min-h-[36px] shrink-0 rounded-full px-4 py-1.5 text-sm font-medium ${
+              onClick={() => setSelectedPeriod(tab.value)}
+              aria-pressed={selectedPeriod === tab.value}
+              className={`min-h-[44px] flex-1 whitespace-nowrap rounded-full px-1 text-sm font-medium ${
                 selectedPeriod === tab.value
                   ? 'bg-accent text-white'
                   : 'bg-card text-textsecondary'
@@ -167,6 +160,16 @@ export function Dashboard() {
               {tab.label}
             </button>
           ))}
+          <button
+            onClick={() => setShowCustomModal(true)}
+            aria-pressed={selectedPeriod === 'custom'}
+            aria-label="Choose dates"
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${
+              selectedPeriod === 'custom' ? 'bg-accent text-white' : 'bg-card text-textsecondary'
+            }`}
+          >
+            <CalendarDays size={20} />
+          </button>
         </div>
         {selectedPeriod === 'custom' && customRange && (
           <p className="mt-2 px-1 text-xs text-textsecondary">
