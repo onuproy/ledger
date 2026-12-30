@@ -37,26 +37,26 @@ export function BalanceCard({ balance, income, expense }: BalanceCardProps) {
   }, [balance])
 
   return (
-    <div className="relative rounded-2xl bg-gradient-to-br from-indigo-600 via-violet-600 to-purple-600 p-6 text-white">
-      <span className="text-sm text-white/80">Total Balance</span>
+    <div className="relative rounded-2xl bg-gradient-to-br from-indigo-600 via-violet-600 to-purple-600 px-4 py-3 text-white">
+      <p className="text-xs text-white/80">Total Balance</p>
 
-      <div className={`mt-2 text-4xl font-bold ${isNegative ? 'text-red-400' : 'text-white'}`}>
+      <div className={`text-2xl font-bold ${isNegative ? 'text-red-400' : 'text-white'}`}>
         {isNegative ? '-' : ''}
         {formatCurrency(Math.abs(displayValue))}
       </div>
 
-      <div className="mt-5 grid grid-cols-2 gap-3">
-        <div className="min-w-0 rounded-xl bg-emerald-950/50 p-3">
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <div className="min-w-0 rounded-lg bg-emerald-950/50 px-3 py-1.5">
           <p className="flex items-center gap-1 text-xs text-emerald-200">
             <ArrowUpRight size={14} /> Income
           </p>
-          <p className="mt-1 truncate font-semibold text-emerald-300">{formatCurrency(income)}</p>
+          <p className="truncate text-sm font-semibold text-emerald-300">{formatCurrency(income)}</p>
         </div>
-        <div className="min-w-0 rounded-xl bg-rose-950/50 p-3">
+        <div className="min-w-0 rounded-lg bg-rose-950/50 px-3 py-1.5">
           <p className="flex items-center gap-1 text-xs text-rose-200">
             <ArrowDownRight size={14} /> Expense
           </p>
-          <p className="mt-1 truncate font-semibold text-rose-300">{formatCurrency(expense)}</p>
+          <p className="truncate text-sm font-semibold text-rose-300">{formatCurrency(expense)}</p>
         </div>
       </div>
     </div>
