@@ -54,7 +54,7 @@ export function PinSetupModal({ onClose, onSaved }: PinSetupModalProps) {
       >
         {error ??
           (firstPin === null
-            ? tr('অ্যাপ খুলতে এই পিন লাগবে', "You'll type it to open Ledger")
+            ? tr('অ্যাপ খুলতে এই পিন লাগবে', "You'll type it to open Takakori")
             : tr('ঠিক আছে কি না মিলিয়ে নিচ্ছি', 'To make sure it is right'))}
       </p>
       <PinPad value={digits} onChange={handleChange} onSheet />

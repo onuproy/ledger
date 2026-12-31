@@ -10,8 +10,8 @@ export function PrivacyPolicyModal({ onClose }: PrivacyPolicyModalProps) {
     <Sheet title={tr('গোপনীয়তা', 'Privacy')} onClose={onClose}>
       <p className="text-[15px] leading-relaxed text-textsecondary">
         {tr(
-          'লেজার আপনার তথ্য কারও কাছে বিক্রি করে না। আপনার সব হিসাব আপনার নিজের অ্যাকাউন্টে নিরাপদে জমা থাকে, আর শুধু আপনিই তা দেখতে পারেন। লগইন ও তথ্য রাখার জন্য আমরা Supabase ব্যবহার করি।',
-          'Ledger does not sell your data. All financial data is stored securely in your personal account, and only you can see it. We use Supabase for sign-in and data storage.'
+          'টাকাকড়ি আপনার তথ্য কারও কাছে বিক্রি করে না। আপনার সব হিসাব আপনার নিজের অ্যাকাউন্টে নিরাপদে জমা থাকে, আর শুধু আপনিই তা দেখতে পারেন। লগইন ও তথ্য রাখার জন্য আমরা Supabase ব্যবহার করি।',
+          'Takakori does not sell your data. All financial data is stored securely in your personal account, and only you can see it. We use Supabase for sign-in and data storage.'
         )}
       </p>
       <p className="text-[15px] text-textsecondary">

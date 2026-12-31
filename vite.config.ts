@@ -17,8 +17,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['vite.svg'],
       manifest: {
-        name: 'Ledger',
-        short_name: 'Ledger',
+        name: 'টাকাকড়ি',
+        short_name: 'টাকাকড়ি',
         theme_color: '#1c2657',
         background_color: '#1c2657',
         display: 'standalone',

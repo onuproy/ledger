@@ -305,7 +305,7 @@ function HomeHeader() {
           <Wallet size={21} strokeWidth={1.8} />
         </span>
         <div className="min-w-0">
-          <h1 className="text-[19px] font-bold leading-tight">{tr('লেজার', 'Ledger')}</h1>
+          <h1 className="text-[19px] font-bold leading-tight">{tr('টাকাকড়ি', 'Takakori')}</h1>
           <p className="truncate text-[12.5px] text-textsecondary">{formatFullDate(now)}</p>
         </div>
       </div>

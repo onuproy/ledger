@@ -238,7 +238,7 @@ export function Settings() {
         skipped > 0 &&
           tr(
             `${localDigits(skipped)}টি বাদ গেছে: ক্যাটাগরি বা অ্যাকাউন্ট মেলেনি, অথবা সেভ হয়নি।`,
-            `Skipped ${skipped}: the category or account isn't in Ledger, or saving failed.`
+            `Skipped ${skipped}: the category or account isn't in Takakori, or saving failed.`
           ),
       ]
         .filter(Boolean)
@@ -248,7 +248,7 @@ export function Settings() {
   }
 
   function handleFeedback() {
-    window.location.href = `mailto:${SUPPORT_EMAIL}?subject=Ledger App Feedback`
+    window.location.href = `mailto:${SUPPORT_EMAIL}?subject=Takakori App Feedback`
   }
 
   async function handleLogout() {
@@ -446,7 +446,7 @@ export function Settings() {
         </button>
 
         <p className="pt-1 text-center text-xs text-textsecondary">
-          {tr('লেজার', 'Ledger')} {localDigits(version)} · © {localDigits(2026)} Onup Roy
+          {tr('টাকাকড়ি', 'Takakori')} {localDigits(version)} · © {localDigits(2026)} Onup Roy
         </p>
       </div>
 

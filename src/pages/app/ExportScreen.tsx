@@ -110,7 +110,7 @@ export function ExportScreen() {
   const canExport = !isLoading && !loadFailed
 
   function buildFilename(extension: string): string {
-    return `ledger-export-${range.start}-${range.end}.${extension}`
+    return `takakori-${range.start}-${range.end}.${extension}`
   }
 
   function handleExportCsv() {
@@ -141,7 +141,7 @@ export function ExportScreen() {
 
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try {
-        await navigator.share({ files: [file], title: tr('লেজারের হিসাব', 'Ledger export') })
+        await navigator.share({ files: [file], title: tr('টাকাকড়ির হিসাব', 'Takakori export') })
       } catch {
         // user cancelled the share sheet — nothing to do
       }
@@ -268,7 +268,7 @@ export function ExportScreen() {
       </div>
 
       <div className="hidden text-black print:block">
-        <h1 className="text-2xl font-bold">{tr('লেজার: টাকার হিসাব', 'Ledger report')}</h1>
+        <h1 className="text-2xl font-bold">{tr('টাকাকড়ি: লেনদেনের হিসাব', 'Takakori report')}</h1>
         <p className="text-sm text-gray-700">{rangeLabel}</p>
 
         <dl className="mt-4 flex gap-8">

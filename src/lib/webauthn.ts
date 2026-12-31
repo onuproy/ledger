@@ -32,11 +32,11 @@ export async function enrollBiometric(userId: string): Promise<string | null> {
     const credential = (await navigator.credentials.create({
       publicKey: {
         challenge: crypto.getRandomValues(new Uint8Array(32)),
-        rp: { name: 'Ledger' },
+        rp: { name: 'Takakori' },
         user: {
           id: new TextEncoder().encode(userId),
           name: 'ledger-user',
-          displayName: 'Ledger User',
+          displayName: 'Takakori User',
         },
         pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
         authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' },
