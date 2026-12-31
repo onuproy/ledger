@@ -1,21 +1,26 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Lock } from 'lucide-react'
+import { LayoutGrid, Lock } from 'lucide-react'
 import { Header } from '../../components/layout/Header'
-import { useCategoryStore } from '../../store/categoryStore'
-import { useAuthStore } from '../../store/authStore'
 import { CategorySheet } from '../../components/settings/CategorySheet'
-import { ActionSheet } from '../../components/ui/ActionSheet'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { EmptyState } from '../../components/ui/EmptyState'
+import { IconTile } from '../../components/ui/IconTile'
+import { AddRowButton, ListCard, ListRow } from '../../components/ui/ListRow'
 import { LoadError } from '../../components/ui/LoadError'
 import { SegmentedControl } from '../../components/ui/SegmentedControl'
 import { Toast, type ToastType } from '../../components/ui/Toast'
+import { displayName, errorText, localDigits, tr } from '../../lib/i18n'
+import { TRANSFER_NAME } from '../../lib/transactionGroups'
+import { useAuthStore } from '../../store/authStore'
+import { useCategoryStore } from '../../store/categoryStore'
 import type { Category, TransactionType } from '../../types'
 
+/** The app's own categories. Transfers are recognised by the name of theirs. */
+const isLocked = (category: Category) => category.is_default || category.name === TRANSFER_NAME
+
 export function CategoriesScreen() {
-  const [activeTab, setActiveTab] = useState<TransactionType>('expense')
-  const [showSheet, setShowSheet] = useState(false)
-  const [editingCategory, setEditingCategory] = useState<Category | null>(null)
-  const [actionCategory, setActionCategory] = useState<Category | null>(null)
+  const [type, setType] = useState<TransactionType>('expense')
+  const [form, setForm] = useState<{ category: Category | null } | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Category | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
@@ -23,13 +28,8 @@ export function CategoriesScreen() {
 
   const isAuthLoading = useAuthStore((s) => s.isLoading)
   const userId = useAuthStore((s) => s.user?.id)
-
-  const categories = useCategoryStore((s) => s.categories)
-  const transactionCounts = useCategoryStore((s) => s.transactionCounts)
-  const fetchCategories = useCategoryStore((s) => s.fetchCategories)
-  const deleteCategory = useCategoryStore((s) => s.deleteCategory)
-
-  const loadError = useCategoryStore((s) => s.loadError)
+  const { categories, transactionCounts, usageCounts, loadError, fetchCategories, deleteCategory } =
+    useCategoryStore()
 
   const load = useCallback(() => {
     setIsLoading(true)
@@ -43,151 +43,137 @@ export function CategoriesScreen() {
     if (!isAuthLoading) load()
   }, [isAuthLoading, userId, load])
 
-  const filtered = categories.filter((c) => c.type === activeTab)
-
-  function handleCardClick(category: Category) {
-    if (category.is_default) {
-      setToast({ message: "Default categories can't be edited", type: 'error' })
-      return
-    }
-    setActionCategory(category)
-  }
-
   async function handleConfirmDelete() {
-    if (!deleteTarget) return
+    if (!deleteTarget || isDeleting) return
     setIsDeleting(true)
     const result = await deleteCategory(deleteTarget.id)
     setIsDeleting(false)
     setDeleteTarget(null)
 
     if (result.error) {
-      setToast({ message: result.error, type: 'error' })
+      setToast({ message: errorText(result.error), type: 'error' })
       return
     }
-    setToast({ message: 'Category deleted', type: 'success' })
+    setForm(null)
+    setToast({ message: tr('ক্যাটাগরি মোছা হয়েছে', 'Category deleted'), type: 'success' })
   }
 
+  const shown = categories.filter((c) => c.type === type)
+  const deleteCount = deleteTarget ? (usageCounts[deleteTarget.id] ?? 0) : 0
+  const forGood = tr('মুছলে আর ফেরত আনা যাবে না।', "This can't be undone.")
+
   return (
-    <div className="flex flex-col gap-4 px-4 py-4">
-      <Header title="Categories" backTo="/settings" />
+    <>
+      <Header title={tr('ক্যাটাগরি', 'Categories')} backTo="/settings" />
+      <div className="flex flex-col gap-3.5 px-4 pt-1.5">
+        <SegmentedControl
+          label={tr('ধরন', 'Type')}
+          options={[
+            { value: 'expense', label: tr('খরচ', 'Expense') },
+            { value: 'income', label: tr('আয়', 'Income') },
+          ]}
+          value={type}
+          onChange={setType}
+          onPage
+        />
 
-      <SegmentedControl
-        label="Type"
-        options={[
-          { value: 'expense', label: 'Expense' },
-          { value: 'income', label: 'Income' },
-        ]}
-        value={activeTab}
-        onChange={setActiveTab}
-        onPage
-      />
+        {isAuthLoading || isLoading ? (
+          <div className="h-[420px] animate-pulse rounded-[20px] bg-card" />
+        ) : loadError ? (
+          <LoadError
+            title={tr('ক্যাটাগরি আনা যায়নি', "Couldn't load your categories")}
+            onRetry={load}
+          />
+        ) : (
+          <>
+            {shown.length > 0 ? (
+              <ListCard>
+                {shown.map((category) => {
+                  const count = transactionCounts[category.id] ?? 0
+                  return (
+                    <ListRow
+                      key={category.id}
+                      icon={<IconTile icon={category.icon} color={category.color} size={40} />}
+                      title={displayName(category.name)}
+                      detail={
+                        count > 0
+                          ? tr(
+                              `এই মাসে ${localDigits(count)}টি লেনদেন`,
+                              `${count} transaction${count === 1 ? '' : 's'} this month`
+                            )
+                          : tr('এই মাসে লেনদেন নেই', 'No transactions this month')
+                      }
+                      {...(isLocked(category)
+                        ? {
+                            end: (
+                              <Lock
+                                size={16}
+                                role="img"
+                                aria-label={tr('বদলানো যায় না', "Can't be changed")}
+                                className="shrink-0 text-textsecondary"
+                              />
+                            ),
+                          }
+                        : { onClick: () => setForm({ category }) })}
+                    />
+                  )
+                })}
+              </ListCard>
+            ) : (
+              <EmptyState
+                icon={LayoutGrid}
+                title={tr('কোনো ক্যাটাগরি নেই', 'No categories yet')}
+              />
+            )}
+            {shown.some(isLocked) && (
+              <p className="px-1 text-[12.5px] text-textsecondary">
+                {tr(
+                  'তালা দেওয়া ক্যাটাগরি অ্যাপের নিজের, এগুলো বদলানো যায় না।',
+                  "Locked categories come with the app and can't be changed."
+                )}
+              </p>
+            )}
+            <AddRowButton
+              label={tr('নতুন ক্যাটাগরি', 'New category')}
+              onClick={() => setForm({ category: null })}
+            />
+          </>
+        )}
+      </div>
 
-      {isAuthLoading || isLoading ? (
-        <div className="grid grid-cols-2 gap-3">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-32 animate-pulse rounded-2xl bg-card" />
-          ))}
-        </div>
-      ) : loadError ? (
-        <LoadError message="Couldn't load your categories" onRetry={load} />
-      ) : (
-        <>
-          <div className="grid grid-cols-2 gap-3">
-            {filtered.map((cat) => {
-              const count = transactionCounts[cat.id] ?? 0
-              return (
-                <button
-                  key={cat.id}
-                  onClick={() => handleCardClick(cat)}
-                  className="relative flex flex-col items-start gap-2 rounded-2xl border border-border bg-card p-4 text-left"
-                >
-                  <div
-                    className="flex h-12 w-12 items-center justify-center rounded-full text-2xl"
-                    style={{ backgroundColor: `${cat.color}26` }}
-                  >
-                    {cat.icon}
-                  </div>
-                  <div className="min-w-0 w-full">
-                    <p className="line-clamp-2 break-words font-medium leading-tight text-textprimary">{cat.name}</p>
-                    <p className="text-xs text-textsecondary">
-                      {count} transaction{count === 1 ? '' : 's'} this month
-                    </p>
-                  </div>
-                  {cat.is_default && (
-                    <Lock size={14} className="absolute right-4 top-4 text-textsecondary" />
-                  )}
-                </button>
-              )
-            })}
-          </div>
-
-          {filtered.length === 0 && (
-            <p className="py-6 text-center text-sm text-textsecondary">
-              No {activeTab} categories yet
-            </p>
-          )}
-        </>
-      )}
-
-      <button
-        onClick={() => {
-          setEditingCategory(null)
-          setShowSheet(true)
-        }}
-        className="min-h-[48px] w-full rounded-lg border-2 border-dashed border-accent/50 py-3 text-sm font-medium text-accent"
-      >
-        + Add Category
-      </button>
-
-      {showSheet && (
+      {form && (
         <CategorySheet
-          category={editingCategory}
-          defaultType={activeTab}
-          onClose={() => {
-            setShowSheet(false)
-            setEditingCategory(null)
-          }}
+          category={form.category}
+          defaultType={type}
+          onClose={() => setForm(null)}
+          onDelete={form.category ? () => setDeleteTarget(form.category) : undefined}
           onSaved={() => {
             fetchCategories()
             setToast({
-              message: editingCategory ? 'Category updated' : 'Category added',
+              message: form.category
+                ? tr('ক্যাটাগরি বদলানো হয়েছে', 'Category updated')
+                : tr('ক্যাটাগরি যোগ হয়েছে', 'Category added'),
               type: 'success',
             })
           }}
         />
       )}
 
-      {actionCategory && (
-        <ActionSheet
-          title={actionCategory.name}
-          options={[
-            {
-              label: 'Edit',
-              onClick: () => {
-                setEditingCategory(actionCategory)
-                setShowSheet(true)
-              },
-            },
-            {
-              label: 'Delete',
-              destructive: true,
-              onClick: () => setDeleteTarget(actionCategory),
-            },
-          ]}
-          onClose={() => setActionCategory(null)}
-        />
-      )}
-
       {deleteTarget && (
         <ConfirmDialog
-          title="Delete category?"
-          message={`"${deleteTarget.name}" will be permanently removed.${
-            transactionCounts[deleteTarget.id]
-              ? ` ${transactionCounts[deleteTarget.id]} of this month's transactions use it.`
-              : ' Older transactions may use it.'
-          } This can't be undone.`}
+          title={tr(
+            `${displayName(deleteTarget.name)} ক্যাটাগরি মুছবেন?`,
+            `Delete ${deleteTarget.name}?`
+          )}
+          message={
+            deleteCount > 0
+              ? `${tr(
+                  `${localDigits(deleteCount)}টি লেনদেনে এটা আছে।`,
+                  `${deleteCount} transaction${deleteCount === 1 ? ' uses' : 's use'} it.`
+                )} ${forGood}`
+              : forGood
+          }
           isBusy={isDeleting}
-          confirmLabel={isDeleting ? 'Deleting…' : 'Delete'}
           onConfirm={handleConfirmDelete}
           onCancel={() => setDeleteTarget(null)}
         />
@@ -196,6 +182,6 @@ export function CategoriesScreen() {
       {toast && (
         <Toast message={toast.message} type={toast.type} onDismiss={() => setToast(null)} />
       )}
-    </div>
+    </>
   )
 }

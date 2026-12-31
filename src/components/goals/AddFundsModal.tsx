@@ -1,15 +1,21 @@
 import { useEffect, useState } from 'react'
-import { useGoalStore } from '../../store/goalStore'
-import { useAccountStore } from '../../store/accountStore'
-import { PRIMARY_BUTTON, Sheet } from '../ui/Sheet'
 import { formatCurrency } from '../../lib/formatters'
+import { displayName, errorText, tr } from '../../lib/i18n'
+import { useAccountStore } from '../../store/accountStore'
+import { useGoalStore } from '../../store/goalStore'
 import type { Goal } from '../../types'
+import { AmountField, Field } from '../ui/Field'
+import { ProgressBar } from '../ui/ProgressBar'
+import { Sheet } from '../ui/Sheet'
+import { PRIMARY_BUTTON } from '../ui/styles'
 
 interface AddFundsModalProps {
   goal: Goal
   onClose: () => void
   onAdded: (completed: boolean) => void
 }
+
+const QUICK_AMOUNTS = [500, 1000, 2000, 5000]
 
 export function AddFundsModal({ goal, onClose, onAdded }: AddFundsModalProps) {
   const [amountStr, setAmountStr] = useState('')
@@ -33,12 +39,17 @@ export function AddFundsModal({ goal, onClose, onAdded }: AddFundsModalProps) {
     setError(null)
     const amount = parseFloat(amountStr)
     if (!amount || amount <= 0) {
-      setError('Enter an amount')
+      setError(tr('কত টাকা, সেটা লিখুন', 'Enter an amount'))
       return
     }
 
     if (isLoadingAccount || accountLoadError) {
-      setError("Couldn't load your account. Close this and try again.")
+      setError(
+        tr(
+          'আপনার অ্যাকাউন্ট আনা যায়নি। এটা বন্ধ করে আবার চেষ্টা করুন।',
+          "Couldn't load your account. Close this and try again."
+        )
+      )
       return
     }
 
@@ -47,60 +58,85 @@ export function AddFundsModal({ goal, onClose, onAdded }: AddFundsModalProps) {
     setIsSaving(false)
 
     if (result.error) {
-      setError(result.error)
+      setError(errorText(result.error))
       return
     }
-
     onAdded(result.completed)
   }
 
+  const saved = formatCurrency(goal.current_amount)
+  const left = formatCurrency(Math.max(0, goal.target_amount - goal.current_amount))
+
   return (
     <Sheet
-      title={`Add to ${goal.name}`}
+      title={tr(`${goal.name}: টাকা জমান`, `Save for ${goal.name}`)}
       onClose={onClose}
       isDirty={amountStr !== '' || note !== ''}
       isBusy={isSaving}
       error={error}
       footer={
-        <button onClick={handleSave} disabled={isSaving || isLoadingAccount} className={PRIMARY_BUTTON}>
-          {isSaving ? 'Adding…' : 'Add Funds'}
+        <button
+          type="button"
+          onClick={handleSave}
+          disabled={isSaving || isLoadingAccount}
+          className={PRIMARY_BUTTON}
+        >
+          {isSaving ? tr('জমা হচ্ছে…', 'Adding…') : tr('জমা করুন', 'Add money')}
         </button>
       }
     >
-      <div className="mb-4 flex items-center gap-3">
-        <span className="text-3xl">{goal.icon}</span>
-        <p className="text-sm text-textsecondary">
-          {formatCurrency(goal.current_amount)} saved of {formatCurrency(goal.target_amount)}
+      <div className="flex shrink-0 flex-col gap-[7px]">
+        <ProgressBar percentage={(goal.current_amount / goal.target_amount) * 100} height={8} />
+        <p className="text-[13px] text-textsecondary">
+          {tr(`জমেছে ${saved}, আর লাগবে ${left}`, `${saved} saved, ${left} to go`)}
         </p>
       </div>
 
-      <h3 className="mb-2 text-sm font-medium text-textsecondary">How much to add?</h3>
-      <input
-        aria-label="Amount to add"
-        type="number"
-        inputMode="decimal"
-        autoFocus
+      <AmountField
+        label={tr('কত জমাবেন', 'How much to add')}
         value={amountStr}
-        onChange={(e) => setAmountStr(e.target.value)}
-        placeholder="0.00"
-        className="min-h-[48px] w-full rounded-lg border border-border bg-surface px-4 py-3 text-textprimary placeholder:text-textsecondary"
+        onChange={setAmountStr}
+        autoFocus
       />
+      <div className="flex shrink-0 gap-2">
+        {QUICK_AMOUNTS.map((amount) => {
+          const isSelected = parseFloat(amountStr) === amount
+          return (
+            <button
+              key={amount}
+              type="button"
+              onClick={() => setAmountStr(String(amount))}
+              aria-pressed={isSelected}
+              className={`h-11 min-w-0 flex-1 rounded-[14px] text-sm ${
+                isSelected ? 'bg-tint font-semibold text-accent' : 'bg-segment text-textsecondary'
+              }`}
+            >
+              {formatCurrency(amount)}
+            </button>
+          )
+        })}
+      </div>
 
-      <p className="mb-4 mt-2 text-sm text-textsecondary">
-        {isLoadingAccount
-          ? 'Checking your account…'
-          : account
-          ? `Taken from ${account.name} and recorded as a Savings expense.`
-          : 'You have no account, so only the goal will change.'}
-      </p>
-
-      <input
-        aria-label="Note"
+      <Field
+        label={tr('নোট (না দিলেও হবে)', 'Note (optional)')}
         value={note}
         onChange={(e) => setNote(e.target.value)}
-        placeholder="Note (optional)"
-        className="min-h-[48px] w-full rounded-lg border border-border bg-surface px-4 py-3 text-textprimary placeholder:text-textsecondary"
+        placeholder={tr('যেমন: বেতন থেকে', 'e.g. From my salary')}
       />
+
+      <p className="shrink-0 text-[13px] text-textsecondary">
+        {isLoadingAccount
+          ? tr('অ্যাকাউন্ট দেখা হচ্ছে…', 'Checking your account…')
+          : account
+            ? tr(
+                `${displayName(account.name)} অ্যাকাউন্ট থেকে কাটা হবে, আর সঞ্চয় খাতে খরচ হিসেবে লেখা থাকবে।`,
+                `Taken from ${account.name} and recorded as a Savings expense.`
+              )
+            : tr(
+                'আপনার কোনো অ্যাকাউন্ট নেই, তাই শুধু লক্ষ্যের হিসাব বদলাবে।',
+                'You have no account, so only the goal will change.'
+              )}
+      </p>
     </Sheet>
   )
 }

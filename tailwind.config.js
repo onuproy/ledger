@@ -3,33 +3,46 @@ export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
+      // Every colour is a CSS variable (see index.css), so it follows the theme.
       colors: {
-        accent: '#5b5ef0',
-        'accent-hover': '#818cf8',
-        income: '#22c55e',
-        expense: '#ef4444',
-        amber: '#f59e0b',
-        purple: '#a855f7',
-        // Theme-aware tokens: values come from CSS variables (see index.css)
-        // so every component using these classes flips with data-theme,
-        // while still supporting Tailwind's /opacity modifier syntax.
         surface: 'rgb(var(--color-surface) / <alpha-value>)',
         card: 'rgb(var(--color-card) / <alpha-value>)',
         border: 'rgb(var(--color-border) / <alpha-value>)',
+        accent: 'rgb(var(--color-accent) / <alpha-value>)',
+        tint: 'rgb(var(--color-tint) / <alpha-value>)',
+        btn: 'rgb(var(--color-btn) / <alpha-value>)',
+        hero: 'rgb(var(--color-hero) / <alpha-value>)',
+        'hero-tile': 'rgb(var(--color-hero-tile) / <alpha-value>)',
+        nav: 'rgb(var(--color-nav) / <alpha-value>)',
+        bar: 'rgb(var(--color-bar) / <alpha-value>)',
+        track: 'rgb(var(--color-track) / <alpha-value>)',
+        'income-tint': 'rgb(var(--color-income-tint) / <alpha-value>)',
+        'income-bar': 'rgb(var(--color-income-bar) / <alpha-value>)',
+        'expense-tint': 'rgb(var(--color-expense-tint) / <alpha-value>)',
+        // The same red as the text, for bars that went over.
+        'expense-bar': 'rgb(var(--color-expense-text) / <alpha-value>)',
+        'warn-tint': 'rgb(var(--color-warn-tint) / <alpha-value>)',
+        'warn-line': 'rgb(var(--color-warn-line) / <alpha-value>)',
+        'warn-bar': 'rgb(var(--color-warn-bar) / <alpha-value>)',
+        ground: 'rgb(var(--color-ground) / <alpha-value>)',
+        segment: 'rgb(var(--color-segment) / <alpha-value>)',
+        edge: 'rgb(var(--color-edge) / <alpha-value>)',
+        danger: '#c42626',
         textprimary: 'rgb(var(--color-text-primary) / <alpha-value>)',
         textsecondary: 'rgb(var(--color-text-secondary) / <alpha-value>)',
       },
-      // Text needs more contrast than fills, so text-* uses its own shade per theme.
+      // Text needs more contrast than fills, so text-* uses its own shade.
       textColor: {
         accent: 'rgb(var(--color-accent-text) / <alpha-value>)',
         income: 'rgb(var(--color-income-text) / <alpha-value>)',
         expense: 'rgb(var(--color-expense-text) / <alpha-value>)',
-        amber: 'rgb(var(--color-amber-text) / <alpha-value>)',
-        purple: 'rgb(var(--color-purple-text) / <alpha-value>)',
-        transfer: 'rgb(var(--color-transfer-text) / <alpha-value>)',
+        warn: 'rgb(var(--color-warn-text) / <alpha-value>)',
+      },
+      boxShadow: {
+        panel: 'var(--shadow-panel)',
       },
       fontFamily: {
-        sans: ['Inter', 'sans-serif'],
+        sans: ['Anek Bangla', 'Noto Sans Bengali', 'sans-serif'],
       },
       keyframes: {
         'fade-in': {

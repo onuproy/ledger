@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
 import { toDateOnly } from '../lib/helpers'
+import { tr } from '../lib/i18n'
 import { useAuthStore } from './authStore'
 import type { Goal, GoalInput } from '../types'
 
@@ -149,7 +150,7 @@ export const useGoalStore = create<GoalState>((set, get) => ({
           category_id: categoryId,
           type: 'expense',
           amount,
-          note: note || `Added to ${goal.name}`,
+          note: note || tr(`${goal.name}: টাকা জমা`, `Added to ${goal.name}`),
           date: toDateOnly(new Date()),
           time: new Date().toTimeString().slice(0, 5),
           receipt_url: null,

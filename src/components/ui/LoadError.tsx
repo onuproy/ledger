@@ -1,19 +1,28 @@
+import { CloudOff } from 'lucide-react'
+import { tr } from '../../lib/i18n'
+import { EmptyState } from './EmptyState'
+import { SOFT_BUTTON } from './styles'
+
 interface LoadErrorProps {
-  message: string
+  title: string
   onRetry: () => void
 }
 
 /** Shown in place of empty data when a load fails. */
-export function LoadError({ message, onRetry }: LoadErrorProps) {
+export function LoadError({ title, onRetry }: LoadErrorProps) {
   return (
-    <div
+    <EmptyState
       role="alert"
-      className="flex flex-col items-center gap-1 rounded-2xl border border-border bg-card px-4 py-8 text-center"
+      icon={CloudOff}
+      title={title}
+      message={tr(
+        'ইন্টারনেট আছে কি না দেখে আবার চেষ্টা করুন। আপনার ডাটা ঠিক আছে।',
+        'Check your internet and try again. Your data is safe.'
+      )}
     >
-      <p className="text-sm text-textsecondary">{message}</p>
-      <button onClick={onRetry} className="min-h-[44px] px-4 text-sm font-medium text-accent">
-        Try again
+      <button type="button" onClick={onRetry} className={SOFT_BUTTON}>
+        {tr('আবার চেষ্টা করুন', 'Try again')}
       </button>
-    </div>
+    </EmptyState>
   )
 }

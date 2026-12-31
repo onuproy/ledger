@@ -8,7 +8,9 @@ export type AutoLockOption = '1' | '5' | '15' | 'never'
 const LS_KEYS = {
   theme: 'ledger:theme',
   numberFormat: 'ledger:numberFormat',
-  language: 'ledger:language',
+  // Not the old 'ledger:language': the app filled that in with 'en' for everyone.
+  language: 'ledger:uiLanguage',
+  hideAmounts: 'ledger:hideAmounts',
   pinEnabled: 'ledger:pinEnabled',
   pinHash: 'ledger:pinHash',
   autoLock: 'ledger:autoLock',
@@ -36,15 +38,26 @@ function writeLS(key: string, value: unknown): void {
 function applyThemeAttribute(theme: Theme): void {
   if (typeof document === 'undefined') return
   document.documentElement.setAttribute('data-theme', theme)
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute('content', theme === 'dark' ? '#0f1324' : '#f4f6fb')
+}
+
+function applyLanguageAttribute(language: Language): void {
+  if (typeof document !== 'undefined') document.documentElement.lang = language
 }
 
 const initialTheme = readLS<Theme>(LS_KEYS.theme, 'dark')
 applyThemeAttribute(initialTheme)
+const initialLanguage = readLS<Language>(LS_KEYS.language, 'bn')
+applyLanguageAttribute(initialLanguage)
 
 interface UiState {
   theme: Theme
   numberFormat: NumberFormatStyle
   language: Language
+  /** Shows dots in place of the amounts on Home. */
+  hideAmounts: boolean
   pinEnabled: boolean
   pinHash: string | null
   autoLock: AutoLockOption
@@ -55,6 +68,7 @@ interface UiState {
   setTheme: (theme: Theme) => void
   setNumberFormat: (format: NumberFormatStyle) => void
   setLanguage: (language: Language) => void
+  setHideAmounts: (hide: boolean) => void
   setAutoLock: (option: AutoLockOption) => void
   setPin: (hash: string) => void
   clearPin: () => void
@@ -65,8 +79,9 @@ interface UiState {
 
 export const useUiStore = create<UiState>((set) => ({
   theme: initialTheme,
-  numberFormat: readLS(LS_KEYS.numberFormat, 'international'),
-  language: readLS(LS_KEYS.language, 'en'),
+  numberFormat: readLS(LS_KEYS.numberFormat, 'bd'),
+  language: initialLanguage,
+  hideAmounts: readLS(LS_KEYS.hideAmounts, false),
   pinEnabled: readLS(LS_KEYS.pinEnabled, false),
   pinHash: readLS<string | null>(LS_KEYS.pinHash, null),
   autoLock: readLS(LS_KEYS.autoLock, '5'),
@@ -87,7 +102,13 @@ export const useUiStore = create<UiState>((set) => ({
 
   setLanguage: (language) => {
     writeLS(LS_KEYS.language, language)
+    applyLanguageAttribute(language)
     set({ language })
+  },
+
+  setHideAmounts: (hideAmounts) => {
+    writeLS(LS_KEYS.hideAmounts, hideAmounts)
+    set({ hideAmounts })
   },
 
   setAutoLock: (autoLock) => {

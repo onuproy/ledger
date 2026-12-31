@@ -1,58 +1,56 @@
 import { useState } from 'react'
+import { Repeat } from 'lucide-react'
+import { formatCurrency } from '../../lib/formatters'
+import { displayName, errorText, tr } from '../../lib/i18n'
 import { useBudgetStore } from '../../store/budgetStore'
-import { PRIMARY_BUTTON, Sheet } from '../ui/Sheet'
-import { formatMonthYear } from '../../lib/formatters'
+import type { BudgetCategoryItem, BudgetPeriod } from '../../types'
+import { AmountField } from '../ui/Field'
+import { IconTile } from '../ui/IconTile'
 import { SegmentedControl } from '../ui/SegmentedControl'
+import { Sheet } from '../ui/Sheet'
+import { DELETE_BUTTON, LABEL, PRIMARY_BUTTON } from '../ui/styles'
 import { Switch } from '../ui/Switch'
-import type { BudgetPeriod, Category } from '../../types'
 
 interface SetBudgetSheetProps {
   month: number
   year: number
-  categories: Category[]
-  initialCategoryId?: string
-  initialAmount?: number
-  initialPeriod?: BudgetPeriod
-  initialIsRecurring?: boolean
+  /** The categories to choose from. One with a budget is edited, so it is the only one. */
+  items: BudgetCategoryItem[]
+  initialCategoryId: string
   onClose: () => void
   onSaved: () => void
+  onDelete: () => void
 }
 
 export function SetBudgetSheet({
   month,
   year,
-  categories,
+  items,
   initialCategoryId,
-  initialAmount,
-  initialPeriod,
-  initialIsRecurring,
   onClose,
   onSaved,
+  onDelete,
 }: SetBudgetSheetProps) {
-  const isEdit = initialAmount !== undefined
-  const [categoryId, setCategoryId] = useState(initialCategoryId ?? categories[0]?.id ?? '')
-  const [amountStr, setAmountStr] = useState(initialAmount !== undefined ? String(initialAmount) : '')
-  const [period, setPeriod] = useState<BudgetPeriod>(initialPeriod ?? 'monthly')
-  const [isRecurring, setIsRecurring] = useState(initialIsRecurring ?? false)
+  const [categoryId, setCategoryId] = useState(initialCategoryId)
+  const item = items.find((i) => i.category.id === categoryId)
+  const budget = item?.budget ?? null
+
+  const initialAmount = budget ? String(budget.amount) : ''
+  const initialPeriod = budget?.period ?? 'monthly'
+  const initialIsRecurring = budget?.is_recurring ?? false
+  const [amountStr, setAmountStr] = useState(initialAmount)
+  const [period, setPeriod] = useState<BudgetPeriod>(initialPeriod)
+  const [isRecurring, setIsRecurring] = useState(initialIsRecurring)
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-
-  const isDirty =
-    amountStr !== (initialAmount !== undefined ? String(initialAmount) : '') ||
-    period !== (initialPeriod ?? 'monthly') ||
-    isRecurring !== (initialIsRecurring ?? false)
 
   const setBudget = useBudgetStore((s) => s.setBudget)
 
   async function handleSave() {
     setError(null)
-    if (!categoryId) {
-      setError('Select a category')
-      return
-    }
     const amount = parseFloat(amountStr)
     if (!amount || amount <= 0) {
-      setError('Enter an amount')
+      setError(tr('কত টাকা, সেটা লিখুন', 'Enter an amount'))
       return
     }
 
@@ -65,76 +63,99 @@ export function SetBudgetSheet({
     setIsSaving(false)
 
     if (result.error) {
-      setError(result.error)
+      setError(errorText(result.error))
       return
     }
-
     onSaved()
     onClose()
   }
 
+  const repeatLabel = tr('প্রতি মাসে চালু রাখুন', 'Repeat every month')
+
   return (
     <Sheet
-      title={isEdit ? 'Edit Budget' : 'Set Budget'}
+      title={budget ? tr('বাজেট বদলান', 'Edit budget') : tr('বাজেট দিন', 'Set a budget')}
+      isFullScreen
       onClose={onClose}
-      isDirty={isDirty}
+      isDirty={
+        amountStr !== initialAmount ||
+        period !== initialPeriod ||
+        isRecurring !== initialIsRecurring
+      }
       isBusy={isSaving}
       error={error}
       footer={
-        <button onClick={handleSave} disabled={isSaving} className={PRIMARY_BUTTON}>
-          {isSaving ? 'Saving…' : 'Save'}
-        </button>
+        <>
+          <button type="button" onClick={handleSave} disabled={isSaving} className={PRIMARY_BUTTON}>
+            {isSaving ? tr('সেভ হচ্ছে…', 'Saving…') : tr('সেভ করুন', 'Save')}
+          </button>
+          {budget && (
+            <button type="button" onClick={onDelete} disabled={isSaving} className={DELETE_BUTTON}>
+              {tr('বাজেট মুছুন', 'Delete budget')}
+            </button>
+          )}
+        </>
       }
     >
-      <p className="mb-4 text-sm text-textsecondary">
-        {formatMonthYear(new Date(year, month - 1, 1))}
-      </p>
+      <div className="flex shrink-0 flex-col gap-2">
+        <span className={LABEL}>{tr('ক্যাটাগরি', 'Category')}</span>
+        <div className="flex flex-wrap gap-2">
+          {items.map(({ category }) => {
+            const isSelected = category.id === categoryId
+            return (
+              <button
+                key={category.id}
+                type="button"
+                onClick={() => setCategoryId(category.id)}
+                aria-pressed={isSelected}
+                className={`flex min-h-[46px] max-w-full items-center gap-2 rounded-[15px] border py-1.5 pl-2 pr-3.5 text-sm ${
+                  isSelected ? 'border-accent bg-tint font-semibold text-accent' : 'border-edge'
+                }`}
+              >
+                <IconTile icon={category.icon} color={category.color} size={30} />
+                <span className="min-w-0 truncate">{displayName(category.name)}</span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
 
-      <h3 className="mb-2 text-sm font-medium text-textsecondary">Category</h3>
-      <select
-        aria-label="Category"
-        value={categoryId}
-        onChange={(e) => setCategoryId(e.target.value)}
-        disabled={isEdit}
-        className="mb-4 min-h-[48px] w-full rounded-lg border border-border bg-surface px-4 py-3 text-textprimary disabled:opacity-60"
-      >
-        {categories.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.icon} {c.name}
-          </option>
-        ))}
-      </select>
-
-      <h3 className="mb-2 text-sm font-medium text-textsecondary">Amount</h3>
-      <input
-        aria-label="Amount"
-        type="number"
-        inputMode="decimal"
+      <AmountField
+        label={tr('কত টাকার মধ্যে রাখবেন', 'Spend no more than')}
         value={amountStr}
-        onChange={(e) => setAmountStr(e.target.value)}
-        placeholder="0.00"
-        className="mb-4 min-h-[48px] w-full rounded-lg border border-border bg-surface px-4 py-3 text-textprimary placeholder:text-textsecondary"
+        onChange={setAmountStr}
       />
+      {item && (
+        <p className="-mt-2 shrink-0 text-[13px] text-textsecondary">
+          {tr(
+            `এই মাসে ${displayName(item.category.name)} খরচ ${formatCurrency(item.spent)}`,
+            `${displayName(item.category.name)} this month: ${formatCurrency(item.spent)}`
+          )}
+        </p>
+      )}
 
-      <h3 className="mb-2 text-sm font-medium text-textsecondary">Period</h3>
-      <div className="mb-5">
+      <div className="flex shrink-0 flex-col gap-1.5">
+        <span className={LABEL}>{tr('কোন মেয়াদে', 'For each')}</span>
         <SegmentedControl
-          label="Period"
+          label={tr('কোন মেয়াদে', 'For each')}
           options={[
-            { value: 'monthly', label: 'Monthly' },
-            { value: 'weekly', label: 'Weekly' },
+            { value: 'weekly', label: tr('সাপ্তাহিক', 'Week') },
+            { value: 'monthly', label: tr('মাসিক', 'Month') },
           ]}
           value={period}
           onChange={setPeriod}
         />
       </div>
 
-      <div className="flex min-h-[48px] items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-1.5">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-textprimary">🔁 Repeat every month</p>
-          <p className="text-xs text-textsecondary">Auto-applies to upcoming months</p>
-        </div>
-        <Switch label="Repeat every month" checked={isRecurring} onChange={setIsRecurring} />
+      <div className="flex min-h-[62px] shrink-0 items-center gap-3 rounded-[17px] border border-edge px-3.5 py-2">
+        <Repeat size={20} strokeWidth={1.8} className="shrink-0 text-accent" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-medium">{repeatLabel}</span>
+          <span className="block text-[12.5px] text-textsecondary">
+            {tr('পরের মাসগুলোতেও বসবে', 'Also set for the coming months')}
+          </span>
+        </span>
+        <Switch label={repeatLabel} checked={isRecurring} onChange={setIsRecurring} />
       </div>
     </Sheet>
   )

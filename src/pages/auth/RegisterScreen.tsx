@@ -1,138 +1,118 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { Eye, EyeOff } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { Lock, Mail, MailCheck, User, Wallet } from 'lucide-react'
+import { AuthError, AuthLayout, AuthLink } from '../../components/auth/AuthLayout'
+import { GoogleLogin } from '../../components/auth/GoogleLogin'
+import { Field, PasswordField } from '../../components/ui/Field'
+import { PRIMARY_BUTTON } from '../../components/ui/styles'
+import { errorText, tr } from '../../lib/i18n'
 import { supabase } from '../../lib/supabase'
-import { Toast, type ToastType } from '../../components/ui/Toast'
 
 export function RegisterScreen() {
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
+  const [isAwaitingEmail, setIsAwaitingEmail] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const navigate = useNavigate()
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
-
-    if (password.length < 6) {
-      setToast({ message: 'Password must be at least 6 characters', type: 'error' })
-      return
-    }
-
     if (password !== confirmPassword) {
-      setToast({ message: 'Passwords do not match', type: 'error' })
+      setError(tr('দুইটা পাসওয়ার্ড এক হয়নি', "The passwords don't match"))
       return
     }
 
+    setError(null)
     setIsSubmitting(true)
-    const { data, error } = await supabase.auth.signUp({
+    const { data, error: signUpError } = await supabase.auth.signUp({
       email,
       password,
       options: { data: { name: fullName } },
     })
     setIsSubmitting(false)
 
-    if (error) {
-      setToast({ message: error.message, type: 'error' })
-      return
-    }
+    if (signUpError) setError(errorText(signUpError.message))
+    else if (data.session) navigate('/dashboard')
+    else setIsAwaitingEmail(true)
+  }
 
-    if (data.session) {
-      navigate('/dashboard')
-      return
-    }
-
-    setToast({ message: 'Account created! Check your email to confirm.', type: 'success' })
-    setTimeout(() => navigate('/login'), 1500)
+  if (isAwaitingEmail) {
+    return (
+      <AuthLayout
+        icon={MailCheck}
+        title={tr('ইমেইল দেখুন', 'Check your email')}
+        footer={<AuthLink to="/login">{tr('লগইনে যান', 'Go to sign in')}</AuthLink>}
+      >
+        <p className="break-words text-center text-[15px] text-textsecondary">
+          {tr(
+            `${email} ঠিকানায় একটা লিংক পাঠিয়েছি। সেটায় চাপ দিলেই অ্যাকাউন্ট চালু হবে।`,
+            `We sent a link to ${email}. Open it to turn on your account.`
+          )}
+        </p>
+      </AuthLayout>
+    )
   }
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-5 bg-surface px-6 py-6">
-      <div className="flex flex-col items-center gap-2">
-        <span className="text-4xl text-accent">💎</span>
-        <h1 className="text-2xl font-semibold text-textprimary">Create account</h1>
-      </div>
-
+    <AuthLayout
+      icon={Wallet}
+      title={tr('অ্যাকাউন্ট খুলুন', 'Create an account')}
+      subtitle={tr('এক মিনিটেই হয়ে যাবে', 'It takes a minute')}
+      footer={
+        <>
+          {tr('আগে থেকেই আছে?', 'Already have one?')}
+          <AuthLink to="/login">{tr('ঢুকুন', 'Sign in')}</AuthLink>
+        </>
+      }
+    >
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-        <input
-          type="text"
+        <Field
+          label={tr('নাম', 'Name')}
+          icon={User}
           autoComplete="name"
-          aria-label="Full name"
           required
           value={fullName}
           onChange={(e) => setFullName(e.target.value)}
-          placeholder="Full name"
-          className="min-h-[48px] rounded-lg border border-border bg-card px-4 py-3 text-textprimary placeholder:text-textsecondary"
+          placeholder={tr('আপনার নাম', 'Your name')}
         />
-
-        <input
+        <Field
+          label={tr('ইমেইল', 'Email')}
+          icon={Mail}
           type="email"
           autoComplete="email"
-          aria-label="Email"
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          placeholder="Email"
-          className="min-h-[48px] rounded-lg border border-border bg-card px-4 py-3 text-textprimary placeholder:text-textsecondary"
+          placeholder={tr('আপনার ইমেইল', 'Your email')}
         />
-
-        <div className="relative">
-          <input
-            type={showPassword ? 'text' : 'password'}
-            required
-            minLength={6}
-            autoComplete="new-password"
-            aria-label="Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Password"
-            className="min-h-[48px] w-full rounded-lg border border-border bg-card px-4 py-3 pr-12 text-textprimary placeholder:text-textsecondary"
-          />
-          <button
-            type="button"
-            onClick={() => setShowPassword((v) => !v)}
-            className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-textsecondary"
-            aria-label={showPassword ? 'Hide password' : 'Show password'}
-          >
-            {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
-          </button>
-        </div>
-
-        <input
-          type={showPassword ? 'text' : 'password'}
-          required
-          minLength={6}
+        <PasswordField
+          label={tr('পাসওয়ার্ড', 'Password')}
+          icon={Lock}
           autoComplete="new-password"
-          aria-label="Confirm password"
-          value={confirmPassword}
-          onChange={(e) => setConfirmPassword(e.target.value)}
-          placeholder="Confirm password"
-          className="min-h-[48px] rounded-lg border border-border bg-card px-4 py-3 text-textprimary placeholder:text-textsecondary"
+          value={password}
+          onChange={setPassword}
+          placeholder={tr('অন্তত ৬ অক্ষর', 'At least 6 characters')}
         />
-
-        <button
-          type="submit"
-          disabled={isSubmitting}
-          className="min-h-[48px] rounded-lg bg-accent px-6 py-3 font-medium text-white hover:bg-accent-hover disabled:opacity-60"
-        >
-          {isSubmitting ? 'Creating account…' : 'Register'}
+        <PasswordField
+          label={tr('পাসওয়ার্ড আবার দিন', 'Password again')}
+          icon={Lock}
+          autoComplete="new-password"
+          value={confirmPassword}
+          onChange={setConfirmPassword}
+          placeholder={tr('একই পাসওয়ার্ড', 'The same password')}
+        />
+        {error && <AuthError message={error} />}
+        <button type="submit" disabled={isSubmitting} className={PRIMARY_BUTTON}>
+          {isSubmitting
+            ? tr('খোলা হচ্ছে…', 'Creating…')
+            : tr('অ্যাকাউন্ট খুলুন', 'Create account')}
         </button>
       </form>
-
-      <p className="text-center text-sm text-textsecondary">
-        Already have an account?{' '}
-        <Link to="/login" className="inline-flex min-h-[44px] items-center px-1 text-accent">
-          Login
-        </Link>
-      </p>
-
-      {toast && (
-        <Toast message={toast.message} type={toast.type} onDismiss={() => setToast(null)} />
-      )}
-    </div>
+      <GoogleLogin onError={(message) => setError(errorText(message))} />
+    </AuthLayout>
   )
 }

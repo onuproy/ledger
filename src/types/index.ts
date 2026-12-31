@@ -107,17 +107,13 @@ export type TransactionTypeFilter = 'all' | TransactionType
 export type TransactionPeriod =
   | 'today'
   | 'yesterday'
+  | '2d'
   | '3d'
   | '4d'
   | '7d'
   | 'month'
   | 'year'
   | 'custom'
-
-export interface DailyTotal {
-  day: string
-  total: number
-}
 
 export interface BudgetOverviewItem {
   category: Category
@@ -143,11 +139,6 @@ export interface AccountInput {
   is_default: boolean
 }
 
-export interface ColorSwatch {
-  name: string
-  hex: string
-}
-
 export interface BudgetInput {
   category_id: string
   amount: number
@@ -171,29 +162,6 @@ export interface GoalInput {
 }
 
 export type AnalyticsPeriod = 'week' | 'month' | '3months' | 'year'
-
-export interface IncomeExpensePoint {
-  label: string
-  income: number
-  expense: number
-}
-
-export interface CategorySlice {
-  name: string
-  color: string
-  amount: number
-  percentage: number
-}
-
-export interface TrendPoint {
-  label: string
-  total: number
-}
-
-export interface TopCategoryItem {
-  category: Category
-  amount: number
-}
 
 export interface ProfileInput {
   name: string

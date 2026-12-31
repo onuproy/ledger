@@ -19,8 +19,8 @@ export default defineConfig({
       manifest: {
         name: 'Ledger',
         short_name: 'Ledger',
-        theme_color: '#6366f1',
-        background_color: '#0b0b10',
+        theme_color: '#1c2657',
+        background_color: '#1c2657',
         display: 'standalone',
         icons: [
           {

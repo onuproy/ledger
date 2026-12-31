@@ -1,37 +1,84 @@
 import { useUiStore } from '../store/uiStore'
 
-const TRANSLATIONS = {
-  en: {
-    home: 'Home',
-    transactions: 'Transactions',
-    budget: 'Budget',
-    goals: 'Goals',
-    settings: 'Settings',
-    profile: 'Profile',
-    preferences: 'Preferences',
-    appearance: 'Appearance',
-    security: 'Security',
-    data: 'Data',
-    support: 'Support',
-  },
-  bn: {
-    home: 'হোম',
-    transactions: 'লেনদেন',
-    budget: 'বাজেট',
-    goals: 'লক্ষ্য',
-    settings: 'সেটিংস',
-    profile: 'প্রোফাইল',
-    preferences: 'পছন্দসমূহ',
-    appearance: 'থিম',
-    security: 'নিরাপত্তা',
-    data: 'ডেটা',
-    support: 'সহায়তা',
-  },
-} as const
+/** The text in the language chosen in settings. The app is redrawn when that changes. */
+export function tr(bn: string, en: string): string {
+  return useUiStore.getState().language === 'bn' ? bn : en
+}
 
-export type TranslationKey = keyof (typeof TRANSLATIONS)['en']
+const BENGALI_DIGITS = '০১২৩৪৫৬৭৮৯'
 
-export function useTranslation() {
-  const language = useUiStore((s) => s.language)
-  return (key: TranslationKey) => TRANSLATIONS[language][key] ?? TRANSLATIONS.en[key]
+/** Writes the digits in the chosen language's script. */
+export function localDigits(value: string | number): string {
+  const text = String(value)
+  return tr(
+    text.replace(/\d/g, (d) => BENGALI_DIGITS[Number(d)]),
+    text
+  )
+}
+
+/** Turns Bengali digits into 0-9, so what was typed can be read as a number. */
+export function toLatinDigits(text: string): string {
+  return text.replace(/[০-৯]/g, (d) => String(BENGALI_DIGITS.indexOf(d)))
+}
+
+// Names that the app itself gives. They are saved in English in every account.
+const BUILT_IN_NAMES: Record<string, string> = {
+  Food: 'খাবার',
+  Transport: 'যাতায়াত',
+  Housing: 'বাসা',
+  Healthcare: 'চিকিৎসা',
+  Entertainment: 'বিনোদন',
+  Shopping: 'কেনাকাটা',
+  Education: 'পড়াশোনা',
+  Bills: 'বিল',
+  Travel: 'ভ্রমণ',
+  Others: 'অন্যান্য',
+  Salary: 'বেতন',
+  Freelance: 'ফ্রিল্যান্স',
+  Investment: 'বিনিয়োগ',
+  Gift: 'উপহার',
+  Business: 'ব্যবসা',
+  Transfer: 'ট্রান্সফার',
+  Savings: 'সঞ্চয়',
+  Cash: 'ক্যাশ',
+  Bank: 'ব্যাংক',
+}
+
+/** A category's or account's name as shown. Names the user made up stay as they are. */
+export function displayName(name: string | null | undefined): string {
+  if (!name) return tr('ক্যাটাগরি নেই', 'Uncategorized')
+  return tr(BUILT_IN_NAMES[name] ?? name, name)
+}
+
+export function accountTypeLabel(type: string): string {
+  const labels: Record<string, string> = {
+    cash: tr('ক্যাশ', 'Cash'),
+    bank: tr('ব্যাংক', 'Bank'),
+    card: tr('কার্ড', 'Card'),
+    wallet: tr('ওয়ালেট', 'Wallet'),
+  }
+  return labels[type] ?? type
+}
+
+const ERRORS: Record<string, string> = {
+  'Invalid login credentials': 'ইমেইল বা পাসওয়ার্ড ঠিক নেই',
+  'Email not confirmed': 'আগে ইমেইলে পাঠানো লিংকে চাপ দিয়ে অ্যাকাউন্ট চালু করুন',
+  'User already registered': 'এই ইমেইলে আগে থেকেই অ্যাকাউন্ট আছে',
+  'New password should be different from the old password.': 'আগের পাসওয়ার্ড থেকে আলাদা একটা দিন',
+  'Not signed in': 'আপনি লগইন করা নেই। আবার ঢুকুন।',
+  'Choose two different accounts': 'দুইটা আলাদা অ্যাকাউন্ট বাছুন',
+  "Default categories can't be deleted": 'এই ক্যাটাগরি মোছা যায় না',
+  "Couldn't sign out. Check your internet and try again.":
+    'সাইন আউট হয়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।',
+}
+
+/** An error from the server or a store, in words the user can act on. */
+export function errorText(message: string): string {
+  return tr(
+    ERRORS[message] ??
+      (/rate limit|security purposes/i.test(message)
+        ? 'একটু পরে আবার চেষ্টা করুন'
+        : 'কাজটা হয়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।'),
+    message
+  )
 }

@@ -1,64 +1,77 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import {
-  ArrowLeftRight,
-  CalendarDays,
-  Plus,
-  TrendingDown,
-  TrendingUp,
-} from 'lucide-react'
+import { CalendarDays, ReceiptText, Wallet } from 'lucide-react'
 import { BalanceCard } from '../../components/charts/BalanceCard'
-import { IncomeExpenseChart } from '../../components/charts/IncomeExpenseChart'
-import { MiniCategoryDonut } from '../../components/charts/MiniCategoryDonut'
 import { BudgetAlertCard } from '../../components/charts/BudgetAlertCard'
-import { BudgetOverviewCard } from '../../components/charts/BudgetOverviewCard'
-import { TopCategoriesList } from '../../components/analytics/TopCategoriesList'
+import { SECTION_LINK, SectionTitle } from '../../components/layout/Header'
+import { ProfileAvatar } from '../../components/settings/ProfileAvatar'
 import { TransactionItem } from '../../components/transactions/TransactionItem'
-import { LoadError } from '../../components/ui/LoadError'
 import { CustomRangeModal } from '../../components/ui/CustomRangeModal'
-import { useTransactionStore } from '../../store/transactionStore'
-import { useBudgetStore } from '../../store/budgetStore'
+import { EmptyState } from '../../components/ui/EmptyState'
+import { IconTile } from '../../components/ui/IconTile'
+import { ListCard } from '../../components/ui/ListRow'
+import { LoadError } from '../../components/ui/LoadError'
+import { PeriodChips } from '../../components/ui/PeriodChips'
+import { ProgressBar } from '../../components/ui/ProgressBar'
+import { ICON_BUTTON, PRIMARY_BUTTON } from '../../components/ui/styles'
+import {
+  currencySymbol,
+  formatCurrency,
+  formatDateRange,
+  formatFullDate,
+} from '../../lib/formatters'
+import { displayName, localDigits, tr } from '../../lib/i18n'
+import { groupByCategoryKey, isTransfer } from '../../lib/transactionGroups'
 import { useAuthStore } from '../../store/authStore'
-import { groupByCategory, toCategorySlices } from '../../lib/categoryAggregation'
-import { formatDate } from '../../lib/formatters'
-import type { DashboardPeriod, DateRange, TransactionPeriod } from '../../types'
+import { useBudgetStore } from '../../store/budgetStore'
+import { useEntryStore } from '../../store/entryStore'
+import { useProfileStore } from '../../store/profileStore'
+import { useTransactionStore } from '../../store/transactionStore'
+import { useUiStore } from '../../store/uiStore'
+import type { DashboardPeriod, DateRange } from '../../types'
 
-const PERIOD_TABS: { value: DashboardPeriod; label: string }[] = [
-  { value: 'today', label: 'Today' },
-  { value: '7d', label: '7 Days' },
-  { value: 'month', label: 'Month' },
-  { value: 'year', label: 'Year' },
-]
+const TOP_CATEGORIES = 4
+const RECENT_COUNT = 5
 
-// The same periods as the Transactions page names them.
-const TRANSACTIONS_PERIOD: Record<DashboardPeriod, TransactionPeriod> = {
-  today: 'today',
-  '7d': '7d',
-  month: 'month',
-  year: 'year',
-  custom: 'custom',
+function periodOptions(): { value: DashboardPeriod; label: string }[] {
+  return [
+    { value: 'today', label: tr('আজ', 'Today') },
+    { value: '7d', label: tr('৭ দিন', '7 days') },
+    { value: 'month', label: tr('মাস', 'Month') },
+    { value: 'year', label: tr('বছর', 'Year') },
+  ]
 }
 
-const SEE_ALL_LINK =
-  '-my-3 inline-flex min-h-[44px] shrink-0 items-center text-sm text-accent'
+/** The words before "income" and "expense" on the card, so it is clear which days they cover. */
+function periodPrefix(period: DashboardPeriod): string {
+  const prefixes: Record<DashboardPeriod, string> = {
+    today: tr('আজকের', "Today's"),
+    '7d': tr('৭ দিনের', '7-day'),
+    month: tr('এ মাসের', 'This month:'),
+    year: tr('এ বছরের', 'This year:'),
+    custom: tr('বাছা দিনের', 'Chosen days:'),
+  }
+  return prefixes[period]
+}
 
 export function Dashboard() {
   const navigate = useNavigate()
-  const [selectedPeriod, setSelectedPeriod] = useState<DashboardPeriod>('month')
+  const [period, setPeriod] = useState<DashboardPeriod>('month')
   const [customRange, setCustomRange] = useState<DateRange | null>(null)
   const [showCustomModal, setShowCustomModal] = useState(false)
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
 
   const isAuthLoading = useAuthStore((s) => s.isLoading)
   const userId = useAuthStore((s) => s.user?.id)
+  const isHidden = useUiStore((s) => s.hideAmounts)
+  const { openForm, openDetail, version } = useEntryStore()
 
   const {
     transactions,
     income,
     expense,
-    weeklyIncomeExpense,
     allTimeBalance,
+    hasTransactions,
     isLoading,
     dashboardError,
     balanceError,
@@ -70,11 +83,11 @@ export function Dashboard() {
   const load = useCallback(
     () =>
       Promise.all([
-        fetchDashboardData(selectedPeriod, customRange ?? undefined),
+        fetchDashboardData(period, customRange ?? undefined),
         fetchBudgetOverview(),
         fetchAllTimeBalance(),
       ]),
-    [selectedPeriod, customRange, fetchDashboardData, fetchBudgetOverview, fetchAllTimeBalance]
+    [period, customRange, fetchDashboardData, fetchBudgetOverview, fetchAllTimeBalance]
   )
 
   useEffect(() => {
@@ -84,7 +97,7 @@ export function Dashboard() {
     // everything out with no retry once auth actually resolves.
     if (isAuthLoading) return
     load().finally(() => setHasLoadedOnce(true))
-  }, [isAuthLoading, userId, load])
+  }, [isAuthLoading, userId, load, version])
 
   useEffect(() => {
     function handleFocus() {
@@ -95,204 +108,203 @@ export function Dashboard() {
     return () => window.removeEventListener('focus', handleFocus)
   }, [isAuthLoading, load])
 
-  function handleApplyCustomRange(range: DateRange) {
-    setCustomRange(range)
-    setSelectedPeriod('custom')
-    setShowCustomModal(false)
-  }
+  const categories = useMemo(
+    () =>
+      groupByCategoryKey(transactions.filter((t) => t.type === 'expense' && !isTransfer(t))),
+    [transactions]
+  )
+  const topCategories = categories.slice(0, TOP_CATEGORIES)
+  const otherCategories = categories.slice(TOP_CATEGORIES)
+  const otherAmount = otherCategories.reduce((sum, c) => sum + c.amount, 0)
 
-  function handleAddTransaction(type?: 'income' | 'expense' | 'transfer') {
-    navigate('/transactions', { state: { openAdd: true, type } })
-  }
-
-  const recentTransactions = transactions.slice(0, 5)
-
-  // Derived purely from the already-fetched period transactions — no extra
-  // Supabase calls, matches the same data the "Recent" list below reads.
-  const topCategories = useMemo(() => groupByCategory(transactions), [transactions])
-  const categorySlices = useMemo(() => toCategorySlices(topCategories, 3), [topCategories])
-
-  if (isAuthLoading || !hasLoadedOnce) {
-    return (
-      <div className="flex animate-pulse flex-col gap-6 px-4 py-4">
-        <div className="h-40 rounded-2xl bg-card" />
-        <div className="flex gap-2">
-          <div className="h-9 w-20 rounded-full bg-card" />
-          <div className="h-9 w-20 rounded-full bg-card" />
-          <div className="h-9 w-20 rounded-full bg-card" />
-        </div>
-        <div className="grid grid-cols-3 gap-3">
-          <div className="h-20 rounded-2xl bg-card" />
-          <div className="h-20 rounded-2xl bg-card" />
-          <div className="h-20 rounded-2xl bg-card" />
-        </div>
-        <div className="h-36 rounded-2xl bg-card" />
-        <div className="h-48 rounded-2xl bg-card" />
-      </div>
-    )
-  }
+  const money = (amount: number) =>
+    isHidden ? `${currencySymbol()}••••` : formatCurrency(amount)
+  const historyState = { period, customRange }
+  const prefix = periodPrefix(period)
 
   return (
-    <div className="flex flex-col gap-6 px-4 py-4">
-      <BalanceCard
-        balance={balanceError ? null : allTimeBalance}
-        income={dashboardError ? null : income}
-        expense={dashboardError ? null : expense}
-        isLoading={isLoading}
-      />
+    <>
+      <HomeHeader />
 
-      <div>
-        <div className="flex gap-2">
-          {PERIOD_TABS.map((tab) => (
-            <button
-              key={tab.value}
-              onClick={() => setSelectedPeriod(tab.value)}
-              aria-pressed={selectedPeriod === tab.value}
-              className={`min-h-[44px] flex-1 whitespace-nowrap rounded-full px-1 text-sm font-medium ${
-                selectedPeriod === tab.value
-                  ? 'bg-accent text-white'
-                  : 'bg-card text-textsecondary'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-          <button
-            onClick={() => setShowCustomModal(true)}
-            aria-pressed={selectedPeriod === 'custom'}
-            aria-label="Choose dates"
-            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${
-              selectedPeriod === 'custom' ? 'bg-accent text-white' : 'bg-card text-textsecondary'
-            }`}
-          >
-            <CalendarDays size={20} />
-          </button>
+      {isAuthLoading || !hasLoadedOnce ? (
+        <div className="flex animate-pulse flex-col gap-4 px-4 pt-1">
+          <div className="h-[164px] rounded-[22px] bg-card" />
+          <div className="h-11 rounded-[14px] bg-card" />
+          <div className="h-60 rounded-[20px] bg-card" />
+          <div className="h-52 rounded-[20px] bg-card" />
         </div>
-        {selectedPeriod === 'custom' && customRange && (
-          <p className="mt-2 px-1 text-xs text-textsecondary">
-            {formatDate(customRange.start)} – {formatDate(customRange.end)}
-          </p>
-        )}
-      </div>
-
-      {(dashboardError || balanceError) && (
-        <LoadError message="Couldn't load your data. Check your internet." onRetry={load} />
-      )}
-
-      <BudgetAlertCard items={overview} />
-
-      <div className="grid grid-cols-3 gap-3">
-        <QuickAction
-          label="Expense"
-          icon={<TrendingDown size={20} className="text-expense" />}
-          onClick={() => handleAddTransaction('expense')}
-        />
-        <QuickAction
-          label="Income"
-          icon={<TrendingUp size={20} className="text-income" />}
-          onClick={() => handleAddTransaction('income')}
-        />
-        <QuickAction
-          label="Transfer"
-          icon={<ArrowLeftRight size={20} className="text-transfer" />}
-          onClick={() => handleAddTransaction('transfer')}
-        />
-      </div>
-
-      {!dashboardError && (
-        <>
-          <TopCategoriesList
-            items={topCategories.slice(0, 3)}
-            action={
-              <Link
-                to="/transactions"
-                state={{ period: TRANSACTIONS_PERIOD[selectedPeriod], customRange }}
-                className={SEE_ALL_LINK}
-              >
-                See all →
-              </Link>
-            }
+      ) : (
+        <div className="flex flex-col gap-4 px-4 pt-1">
+          <BalanceCard
+            balance={balanceError ? null : allTimeBalance}
+            income={dashboardError ? null : income}
+            expense={dashboardError ? null : expense}
+            incomeLabel={tr(`${prefix} আয়`, `${prefix} income`)}
+            expenseLabel={tr(`${prefix} খরচ`, `${prefix} expense`)}
+            isLoading={isLoading}
           />
 
           <div>
-            <div className="mb-2 flex items-center justify-between">
-              <h2 className="text-sm font-medium text-textprimary">Recent</h2>
-              <Link
-                to="/transactions"
-                state={{ period: TRANSACTIONS_PERIOD[selectedPeriod], customRange }}
-                className={SEE_ALL_LINK}
+            <div className="flex gap-[7px]">
+              <PeriodChips options={periodOptions()} value={period} onSelect={setPeriod} />
+              <button
+                type="button"
+                onClick={() => setShowCustomModal(true)}
+                aria-pressed={period === 'custom'}
+                aria-label={tr('তারিখ বাছুন', 'Choose dates')}
+                className={`${ICON_BUTTON} rounded-[14px] ${
+                  period === 'custom' ? 'bg-accent text-white' : 'bg-card text-textsecondary'
+                }`}
               >
-                See all →
-              </Link>
+                <CalendarDays size={20} strokeWidth={1.8} />
+              </button>
             </div>
-
-            {recentTransactions.length === 0 ? (
-              <div className="flex flex-col items-center gap-3 rounded-2xl border border-border bg-card px-4 py-8 text-center">
-                <p className="text-sm text-textsecondary">No transactions in this period</p>
-                <button
-                  onClick={() => handleAddTransaction()}
-                  className="flex h-12 w-12 items-center justify-center rounded-full bg-accent text-white hover:bg-accent-hover"
-                  aria-label="Add transaction"
-                >
-                  <Plus size={20} />
-                </button>
-              </div>
-            ) : (
-              <div className="divide-y divide-border rounded-2xl border border-border bg-card px-4">
-                {recentTransactions.map((t) => (
-                  <TransactionItem key={t.id} transaction={t} />
-                ))}
-              </div>
+            {period === 'custom' && customRange && (
+              <p className="mt-2 px-1 text-[13px] text-textsecondary">
+                {formatDateRange(customRange.start, customRange.end)}
+              </p>
             )}
           </div>
-        </>
-      )}
 
-      <BudgetOverviewCard items={overview} />
+          {(dashboardError || balanceError) && (
+            <LoadError title={tr('হিসাব আনা যায়নি', "Couldn't load your data")} onRetry={load} />
+          )}
 
-      {!dashboardError && (
-        <>
-          <IncomeExpenseChart
-            title="Income vs Expense · This month"
-            data={weeklyIncomeExpense}
-            action={
-              <Link to="/analytics" className={SEE_ALL_LINK}>
-                See all →
-              </Link>
-            }
-          />
+          <BudgetAlertCard items={overview} formatAmount={money} />
 
-          <MiniCategoryDonut slices={categorySlices} />
-        </>
+          {!dashboardError &&
+            (transactions.length === 0 ? (
+              <EmptyState
+                icon={ReceiptText}
+                title={
+                  hasTransactions
+                    ? tr('এই সময়ে কোনো লেনদেন নেই', 'No transactions in this period')
+                    : tr('এখনো কোনো লেনদেন নেই', 'No transactions yet')
+                }
+                message={
+                  hasTransactions
+                    ? undefined
+                    : tr(
+                        'প্রথম খরচ বা আয়টা লিখুন। এরপর এখানেই সব হিসাব দেখবেন।',
+                        'Add your first expense or income. Your totals will show up here.'
+                      )
+                }
+              >
+                <button type="button" onClick={() => openForm()} className={PRIMARY_BUTTON}>
+                  {hasTransactions
+                    ? tr('নতুন লেনদেন যোগ করুন', 'Add transaction')
+                    : tr('প্রথম লেনদেন যোগ করুন', 'Add your first transaction')}
+                </button>
+              </EmptyState>
+            ) : (
+              <>
+                {topCategories.length > 0 && (
+                  <section className="panel flex flex-col gap-3 px-3.5 pb-3.5 pt-3">
+                    <SectionTitle
+                      title={tr('কোথায় কত খরচ', 'Where it went')}
+                      action={
+                        <Link to="/analytics" className={SECTION_LINK}>
+                          {tr('সব দেখুন', 'See all')}
+                        </Link>
+                      }
+                    />
+                    {topCategories.map((c) => (
+                      <button
+                        key={c.key}
+                        type="button"
+                        onClick={() =>
+                          navigate('/transactions', { state: { ...historyState, category: c } })
+                        }
+                        className="-my-0.5 flex min-h-[44px] items-center gap-[11px] text-left"
+                      >
+                        <IconTile icon={c.icon} color={c.color} size={38} />
+                        <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+                          <span className="flex justify-between gap-2 text-[14.5px]">
+                            <span className="min-w-0 truncate">{displayName(c.name)}</span>
+                            <span className="shrink-0 font-semibold">{money(c.amount)}</span>
+                          </span>
+                          <ProgressBar percentage={(c.amount / topCategories[0].amount) * 100} />
+                        </span>
+                      </button>
+                    ))}
+                    {otherCategories.length > 0 && (
+                      <p className="text-[12.5px] text-textsecondary">
+                        {tr(
+                          `আরও ${localDigits(otherCategories.length)}টি ক্যাটাগরি`,
+                          `${otherCategories.length} more`
+                        )}{' '}
+                        · {money(otherAmount)}
+                      </p>
+                    )}
+                  </section>
+                )}
+
+                <section className="flex flex-col gap-2">
+                  <SectionTitle
+                    title={tr('সাম্প্রতিক লেনদেন', 'Recent')}
+                    action={
+                      <Link to="/transactions" state={historyState} className={SECTION_LINK}>
+                        {tr('সব দেখুন', 'See all')}
+                      </Link>
+                    }
+                  />
+                  <ListCard>
+                    {transactions.slice(0, RECENT_COUNT).map((t) => (
+                      <TransactionItem
+                        key={t.id}
+                        transaction={t}
+                        isAmountHidden={isHidden}
+                        onClick={() => openDetail(t)}
+                      />
+                    ))}
+                  </ListCard>
+                </section>
+              </>
+            ))}
+        </div>
       )}
 
       {showCustomModal && (
         <CustomRangeModal
           initial={customRange}
-          onApply={handleApplyCustomRange}
+          onApply={(range) => {
+            setCustomRange(range)
+            setPeriod('custom')
+            setShowCustomModal(false)
+          }}
           onClose={() => setShowCustomModal(false)}
         />
       )}
-    </div>
+    </>
   )
 }
 
-interface QuickActionProps {
-  label: string
-  icon: ReactNode
-  onClick: () => void
-}
+function HomeHeader() {
+  const name = useProfileStore((s) => s.name)
+  const avatarColor = useProfileStore((s) => s.avatarColor)
+  const avatarEmoji = useProfileStore((s) => s.avatarEmoji)
+  const [now, setNow] = useState(new Date())
 
-function QuickAction({ label, icon, onClick }: QuickActionProps) {
+  // Moves on to the next day when the app stays open past midnight.
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 60000)
+    return () => clearInterval(id)
+  }, [])
+
   return (
-    <button
-      onClick={onClick}
-      className="flex min-h-[48px] flex-col items-center gap-2 rounded-2xl border border-border bg-card py-4 text-textprimary"
-    >
-      {icon}
-      <span className="text-xs font-medium">
-        {label === 'Transfer' ? label : `+ ${label}`}
-      </span>
-    </button>
+    <header className="flex items-center justify-between gap-3 px-4 pb-2.5 pt-[calc(0.875rem+env(safe-area-inset-top))]">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[13px] bg-btn text-white">
+          <Wallet size={21} strokeWidth={1.8} />
+        </span>
+        <div className="min-w-0">
+          <h1 className="text-[19px] font-bold leading-tight">{tr('লেজার', 'Ledger')}</h1>
+          <p className="truncate text-[12.5px] text-textsecondary">{formatFullDate(now)}</p>
+        </div>
+      </div>
+      <Link to="/settings" aria-label={tr('প্রোফাইল', 'Profile')} className="shrink-0 rounded-full">
+        <ProfileAvatar name={name} avatarColor={avatarColor} avatarEmoji={avatarEmoji} size={44} />
+      </Link>
+    </header>
   )
 }

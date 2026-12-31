@@ -1,35 +1,44 @@
 import type { KeyboardEvent } from 'react'
 import { Trash2 } from 'lucide-react'
-import { formatCurrency, formatDate, formatTime } from '../../lib/formatters'
+import { currencySymbol, formatCurrency, formatDay, formatTime } from '../../lib/formatters'
+import { displayName, tr } from '../../lib/i18n'
+import { isTransfer } from '../../lib/transactionGroups'
 import { REVEAL_WIDTH, useSwipeReveal } from '../../hooks/useSwipeReveal'
 import type { TransactionWithCategory } from '../../types'
+import { IconTile } from '../ui/IconTile'
 
 interface TransactionItemProps {
   transaction: TransactionWithCategory
   onClick?: () => void
   onDelete?: () => void
-  /** Shows the category as the title and the note under it. */
-  categoryFirst?: boolean
+  /** Off when the category is already clear from what is above. */
+  showCategory?: boolean
   /** Off when the row already sits under a date heading. */
   showDate?: boolean
+  /** Shows dots in place of the amount. */
+  isAmountHidden?: boolean
 }
 
 export function TransactionItem({
   transaction,
   onClick,
   onDelete,
-  categoryFirst = false,
+  showCategory = true,
   showDate = true,
+  isAmountHidden = false,
 }: TransactionItemProps) {
-  const { category, note, type, amount, date, time } = transaction
-  const categoryName = category?.name ?? 'Uncategorized'
-  const primaryLabel = categoryFirst ? categoryName : note || categoryName
-  const secondaryLabel = categoryFirst ? note : note && category?.name
-  const when = [showDate && formatDate(date), time && formatTime(time)].filter(Boolean).join(' · ')
+  const { category, account, note, type, amount, date, time } = transaction
+  const categoryName = displayName(category?.name)
   const isIncome = type === 'income'
+  const transfer = isTransfer(transaction)
+
+  const title = transfer || !note ? categoryName : note
+  const details = [
+    transfer ? account && displayName(account.name) : note && showCategory && categoryName,
+    [showDate && formatDay(date), time && formatTime(time)].filter(Boolean).join(', '),
+  ]
 
   const swipe = useSwipeReveal(Boolean(onDelete))
-  const isTappable = Boolean(onClick)
 
   function handleRowClick() {
     if (swipe.isOpen) swipe.close()
@@ -40,13 +49,14 @@ export function TransactionItem({
     <div className="relative overflow-hidden">
       {onDelete && swipe.isRevealed && (
         <button
+          type="button"
           onClick={() => {
             swipe.close()
             onDelete()
           }}
-          className="absolute inset-y-0 right-0 flex items-center justify-center bg-red-600 text-white"
+          className="absolute inset-y-0 right-0 flex items-center justify-center bg-danger text-white"
           style={{ width: REVEAL_WIDTH }}
-          aria-label="Delete transaction"
+          aria-label={tr('লেনদেন মুছুন', 'Delete transaction')}
         >
           <Trash2 size={18} />
         </button>
@@ -55,7 +65,7 @@ export function TransactionItem({
       <div
         {...swipe.handlers}
         onClick={handleRowClick}
-        {...(isTappable && {
+        {...(onClick && {
           role: 'button',
           tabIndex: 0,
           onKeyDown: (e: KeyboardEvent) => {
@@ -66,31 +76,23 @@ export function TransactionItem({
           },
         })}
         style={{ transform: `translateX(${swipe.offset}px)` }}
-        className="relative flex touch-pan-y items-center gap-3 bg-card py-3 transition-transform duration-200 ease-out"
+        className="relative flex min-h-[64px] touch-pan-y items-center gap-3 bg-card px-3.5 py-2.5 transition-transform duration-200 ease-out"
       >
-        <div
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg"
-          style={{ backgroundColor: `${category?.color ?? '#94a3b8'}26` }}
-        >
-          {category?.icon ?? '💰'}
-        </div>
-
+        <IconTile icon={category?.icon ?? '💰'} color={category?.color} />
         <div className="min-w-0 flex-1">
-          <p className="truncate font-medium text-textprimary">{primaryLabel}</p>
-          {secondaryLabel && (
-            <p className="truncate text-sm text-textsecondary">{secondaryLabel}</p>
-          )}
-        </div>
-
-        <div className="shrink-0 text-right">
-          <p className={`whitespace-nowrap font-medium ${isIncome ? 'text-income' : 'text-expense'}`}>
-            {isIncome ? '+' : '-'}
-            {formatCurrency(amount)}
-          </p>
-          <p className="text-xs text-textsecondary">
-            {when}
+          <p className="truncate text-[15px] font-medium">{title}</p>
+          <p className="truncate text-[12.5px] text-textsecondary">
+            {details.filter(Boolean).join(' · ')}
           </p>
         </div>
+        <p
+          className={`shrink-0 whitespace-nowrap text-[15px] font-semibold ${
+            isIncome ? 'text-income' : 'text-expense'
+          }`}
+        >
+          {isIncome ? '+' : '−'}
+          {isAmountHidden ? `${currencySymbol()}••••` : formatCurrency(amount)}
+        </p>
       </div>
     </div>
   )

@@ -1,19 +1,19 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { Eye, EyeOff } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { KeyRound, Lock } from 'lucide-react'
+import { AuthError, AuthLayout, AuthLink } from '../../components/auth/AuthLayout'
+import { PasswordField } from '../../components/ui/Field'
+import { PRIMARY_BUTTON } from '../../components/ui/styles'
+import { errorText, tr } from '../../lib/i18n'
 import { supabase } from '../../lib/supabase'
 import { useAuthStore } from '../../store/authStore'
-
-const INPUT =
-  'min-h-[48px] w-full rounded-lg border border-border bg-card px-4 py-3 pr-12 text-textprimary placeholder:text-textsecondary'
 
 /** Opened from the reset email, whose link signs the user in. */
 export function ResetPasswordScreen() {
   const navigate = useNavigate()
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -23,7 +23,7 @@ export function ResetPasswordScreen() {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
     if (password !== confirmPassword) {
-      setError('Passwords do not match')
+      setError(tr('দুইটা পাসওয়ার্ড এক হয়নি', "The passwords don't match"))
       return
     }
 
@@ -32,81 +32,60 @@ export function ResetPasswordScreen() {
     const { error: updateError } = await supabase.auth.updateUser({ password })
     setIsSubmitting(false)
 
-    if (updateError) {
-      setError(updateError.message)
-      return
-    }
-    navigate('/dashboard', { replace: true })
+    if (updateError) setError(errorText(updateError.message))
+    else navigate('/dashboard', { replace: true })
+  }
+
+  if (!isAuthLoading && !isSignedIn) {
+    return (
+      <AuthLayout
+        icon={KeyRound}
+        title={tr('লিংকটা আর কাজ করছে না', 'This link no longer works')}
+        subtitle={tr(
+          'সময় শেষ হয়ে গেছে, অথবা একবার ব্যবহার হয়ে গেছে।',
+          'It has expired or was already used.'
+        )}
+        footer={
+          <AuthLink to="/forgot-password">{tr('নতুন লিংক নিন', 'Send a new link')}</AuthLink>
+        }
+      >
+        {null}
+      </AuthLayout>
+    )
   }
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-5 bg-surface px-6 py-6">
-      <div className="flex flex-col items-center gap-2">
-        <span className="text-4xl text-accent">💎</span>
-        <h1 className="text-2xl font-semibold text-textprimary">Set a new password</h1>
-      </div>
-
-      {!isAuthLoading && !isSignedIn ? (
-        <div className="text-center text-sm text-textsecondary">
-          <p>This link has expired or was already used.</p>
-          <Link
-            to="/forgot-password"
-            className="inline-flex min-h-[44px] items-center px-1 text-accent"
-          >
-            Send a new link
-          </Link>
-        </div>
-      ) : (
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-          <div className="relative">
-            <input
-              type={showPassword ? 'text' : 'password'}
-              required
-              minLength={6}
-              autoComplete="new-password"
-              aria-label="New password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="New password"
-              className={INPUT}
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword((v) => !v)}
-              className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-textsecondary"
-              aria-label={showPassword ? 'Hide password' : 'Show password'}
-            >
-              {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
-            </button>
-          </div>
-
-          <input
-            type={showPassword ? 'text' : 'password'}
-            required
-            minLength={6}
-            autoComplete="new-password"
-            aria-label="Confirm new password"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            placeholder="Confirm new password"
-            className={INPUT}
-          />
-
-          {error && (
-            <p role="alert" className="text-sm font-medium text-expense">
-              {error}
-            </p>
-          )}
-
-          <button
-            type="submit"
-            disabled={isSubmitting || isAuthLoading}
-            className="min-h-[48px] rounded-lg bg-accent px-6 py-3 font-medium text-white hover:bg-accent-hover disabled:opacity-60"
-          >
-            {isSubmitting ? 'Saving…' : 'Save password'}
-          </button>
-        </form>
-      )}
-    </div>
+    <AuthLayout
+      icon={KeyRound}
+      title={tr('নতুন পাসওয়ার্ড দিন', 'Set a new password')}
+      subtitle={tr('এরপর এই পাসওয়ার্ড দিয়েই ঢুকবেন', "You'll use it to sign in from now on")}
+    >
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <PasswordField
+          label={tr('নতুন পাসওয়ার্ড', 'New password')}
+          icon={Lock}
+          autoComplete="new-password"
+          value={password}
+          onChange={setPassword}
+          placeholder={tr('অন্তত ৬ অক্ষর', 'At least 6 characters')}
+        />
+        <PasswordField
+          label={tr('আবার দিন', 'New password again')}
+          icon={Lock}
+          autoComplete="new-password"
+          value={confirmPassword}
+          onChange={setConfirmPassword}
+          placeholder={tr('একই পাসওয়ার্ড', 'The same password')}
+        />
+        {error && <AuthError message={error} />}
+        <button
+          type="submit"
+          disabled={isSubmitting || isAuthLoading}
+          className={PRIMARY_BUTTON}
+        >
+          {isSubmitting ? tr('সেভ হচ্ছে…', 'Saving…') : tr('সেভ করুন', 'Save password')}
+        </button>
+      </form>
+    </AuthLayout>
   )
 }

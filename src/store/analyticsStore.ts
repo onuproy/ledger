@@ -1,379 +1,170 @@
 import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/fetchAllRows'
-import { getMonthRange, getRangeForAnalyticsPeriod } from '../lib/helpers'
-import { isTransfer } from '../lib/transactionGroups'
-import { formatDate, formatDayAbbrev } from '../lib/formatters'
+import { monthNameShort, weekdayShort } from '../lib/formatters'
+import { getRangeForAnalyticsPeriod, parseDateOnly, toDateOnly } from '../lib/helpers'
+import { localDigits, tr } from '../lib/i18n'
+import { groupByCategoryKey, isTransfer } from '../lib/transactionGroups'
+import type { CategoryTotal } from '../lib/transactionGroups'
 import { useAuthStore } from './authStore'
 import { calculateIncome, calculateExpense } from './transactionStore'
-import type {
-  AnalyticsPeriod,
-  Category,
-  IncomeExpensePoint,
-  TopCategoryItem,
-  TransactionType,
-  TransactionWithCategory,
-  TrendPoint,
-} from '../types'
+import type { AnalyticsPeriod, TransactionType, TransactionWithCategory } from '../types'
 
 const OTHERS_COLOR = '#6b7280'
-const MAX_DONUT_SLICES = 6
-const COMPUTE_LIMIT = 10
+const MAX_SLICES = 6
+const BIGGEST_COUNT = 5
 
-/** Category breakdown row used by the Analytics donut chart + breakdown list (icon included, unlike the shared CategorySlice type). */
-export interface CategoryBreakdown {
-  id: string
-  name: string
-  icon: string
-  color: string
-  amount: number
-  percentage: number
+/** One bar of the chart: a day, a part of the month, or a month. */
+export interface ChartBucket {
+  label: string
+  income: number
+  expense: number
 }
+
+export type CategorySlice = Pick<CategoryTotal, 'key' | 'name' | 'color' | 'amount'>
 
 interface AnalyticsState {
-  period: AnalyticsPeriod
   totalIncome: number
   totalExpense: number
-  incomeVsExpense: IncomeExpensePoint[]
-  expenseCategoryBreakdown: CategoryBreakdown[]
-  incomeCategoryBreakdown: CategoryBreakdown[]
-  dailyTotals: TrendPoint[]
-  topCategories: TopCategoryItem[]
-  biggestTransactions: TransactionWithCategory[]
-  thisMonthExpense: number
-  lastMonthExpense: number
-  isLoading: boolean
+  buckets: ChartBucket[]
+  slices: Record<TransactionType, CategorySlice[]>
+  biggest: Record<TransactionType, TransactionWithCategory[]>
+  /** Spent up to the same day of last month. null for any period but the month. */
+  lastMonthExpense: number | null
   loadError: boolean
-
   fetchAnalytics: (period: AnalyticsPeriod) => Promise<void>
-  fetchMonthlyComparison: () => Promise<void>
-  getIncomeVsExpense: (period: AnalyticsPeriod) => Promise<void>
-  getSpendingByCategory: (period: AnalyticsPeriod) => Promise<void>
-  getDailyTotals: (startDate: string, endDate: string) => Promise<void>
-  getTopCategories: (period: AnalyticsPeriod, limit: number) => Promise<void>
-  getBiggestTransactions: (period: AnalyticsPeriod, limit: number) => Promise<void>
 }
 
-function bucketIncomeExpense(
-  transactions: { date: string; type: TransactionType; amount: number }[],
+const EMPTY = {
+  totalIncome: 0,
+  totalExpense: 0,
+  buckets: [],
+  slices: { income: [], expense: [] },
+  biggest: { income: [], expense: [] },
+  lastMonthExpense: null,
+  loadError: false,
+}
+
+function makeBuckets(
+  transactions: TransactionWithCategory[],
   period: AnalyticsPeriod
-): IncomeExpensePoint[] {
-  if (period === 'week') {
-    const { start } = getRangeForAnalyticsPeriod('week')
-    const startDate = new Date(start)
-    const buckets: IncomeExpensePoint[] = Array.from({ length: 7 }, (_, i) => {
-      const d = new Date(startDate)
-      d.setDate(d.getDate() + i)
-      return { label: formatDayAbbrev(d), income: 0, expense: 0 }
-    })
-
-    for (const t of transactions) {
-      const idx = Math.round(
-        (new Date(t.date.slice(0, 10)).getTime() - startDate.getTime()) / 86400000
-      )
-      if (idx < 0 || idx >= 7) continue
-      if (t.type === 'income') buckets[idx].income += t.amount
-      else buckets[idx].expense += t.amount
-    }
-    return buckets
-  }
-
-  if (period === 'month') {
-    const now = new Date()
-    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
-    const numWeeks = Math.ceil(daysInMonth / 7)
-    const buckets: IncomeExpensePoint[] = Array.from({ length: numWeeks }, (_, i) => ({
-      label: `Week ${i + 1}`,
-      income: 0,
-      expense: 0,
-    }))
-
-    for (const t of transactions) {
-      const day = new Date(t.date.slice(0, 10)).getDate()
-      const idx = Math.min(Math.floor((day - 1) / 7), numWeeks - 1)
-      if (t.type === 'income') buckets[idx].income += t.amount
-      else buckets[idx].expense += t.amount
-    }
-    return buckets
-  }
-
-  // '3months' and 'year' -> monthly buckets
-  const monthsBack = period === '3months' ? 3 : 12
+): ChartBucket[] {
   const now = new Date()
-  const buckets: IncomeExpensePoint[] = []
-  const keyToIndex = new Map<string, number>()
-
-  for (let i = monthsBack - 1; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
-    const key = `${d.getFullYear()}-${d.getMonth()}`
-    keyToIndex.set(key, buckets.length)
-    buckets.push({ label: d.toLocaleDateString('en-US', { month: 'short' }), income: 0, expense: 0 })
+  const keys: string[] = []
+  const buckets: ChartBucket[] = []
+  const add = (key: string, label: string) => {
+    keys.push(key)
+    buckets.push({ label, income: 0, expense: 0 })
   }
+  let keyOf: (date: Date) => string
 
-  for (const t of transactions) {
-    const d = new Date(t.date.slice(0, 10))
-    const key = `${d.getFullYear()}-${d.getMonth()}`
-    const idx = keyToIndex.get(key)
-    if (idx === undefined) continue
-    if (t.type === 'income') buckets[idx].income += t.amount
-    else buckets[idx].expense += t.amount
-  }
-  return buckets
-}
-
-function bucketCategoryBreakdown(
-  transactions: TransactionWithCategory[],
-  type: TransactionType
-): CategoryBreakdown[] {
-  const totals = new Map<string, { name: string; icon: string; color: string; amount: number }>()
-  let grandTotal = 0
-
-  for (const t of transactions) {
-    if (t.type !== type) continue
-    grandTotal += t.amount
-    const existing = totals.get(t.category_id)
-    if (existing) {
-      existing.amount += t.amount
-    } else {
-      totals.set(t.category_id, {
-        name: t.category?.name ?? 'Uncategorized',
-        icon: t.category?.icon ?? '💰',
-        color: t.category?.color ?? OTHERS_COLOR,
-        amount: t.amount,
-      })
+  if (period === 'week') {
+    keyOf = toDateOnly
+    for (let i = 6; i >= 0; i--) {
+      const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i)
+      add(keyOf(day), weekdayShort(day.getDay()))
+    }
+  } else if (period === 'month') {
+    keyOf = (date) => String(Math.floor((date.getDate() - 1) / 7))
+    const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
+    for (let first = 1; first <= lastDay; first += 7) {
+      const last = Math.min(first + 6, lastDay)
+      add(String((first - 1) / 7), localDigits(first === last ? first : `${first}–${last}`))
+    }
+  } else {
+    keyOf = (date) => `${date.getFullYear()}-${date.getMonth()}`
+    // The year starts in January, like its totals.
+    const count = period === '3months' ? 3 : now.getMonth() + 1
+    for (let i = count - 1; i >= 0; i--) {
+      const month = new Date(now.getFullYear(), now.getMonth() - i, 1)
+      add(keyOf(month), monthNameShort(month.getMonth()))
     }
   }
 
-  const sorted = Array.from(totals.entries())
-    .map(([id, c]) => ({ id, ...c }))
-    .sort((a, b) => b.amount - a.amount)
-  const top = sorted.slice(0, MAX_DONUT_SLICES)
-  const othersAmount = sorted.slice(MAX_DONUT_SLICES).reduce((sum, c) => sum + c.amount, 0)
-
-  const breakdown: CategoryBreakdown[] = top.map((c) => ({
-    id: c.id,
-    name: c.name,
-    icon: c.icon,
-    color: c.color,
-    amount: c.amount,
-    percentage: grandTotal > 0 ? (c.amount / grandTotal) * 100 : 0,
-  }))
-
-  if (othersAmount > 0) {
-    breakdown.push({
-      id: 'others',
-      name: 'Others',
-      icon: '📦',
-      color: OTHERS_COLOR,
-      amount: othersAmount,
-      percentage: grandTotal > 0 ? (othersAmount / grandTotal) * 100 : 0,
-    })
-  }
-
-  return breakdown
-}
-
-function computeTopCategories(
-  transactions: TransactionWithCategory[],
-  limit: number
-): TopCategoryItem[] {
-  const totals = new Map<string, { category: Category; amount: number }>()
   for (const t of transactions) {
-    if (t.type !== 'expense' || !t.category) continue
-    const existing = totals.get(t.category_id)
-    if (existing) existing.amount += t.amount
-    else totals.set(t.category_id, { category: t.category, amount: t.amount })
+    const bucket = buckets[keys.indexOf(keyOf(parseDateOnly(t.date)))]
+    if (bucket) bucket[t.type] += t.amount
   }
-  return Array.from(totals.values())
-    .sort((a, b) => b.amount - a.amount)
-    .slice(0, limit)
-}
-
-function computeDailyTotals(
-  transactions: { date: string; type: TransactionType; amount: number }[],
-  start: string,
-  end: string
-): TrendPoint[] {
-  const startDate = new Date(start)
-  const endDate = new Date(end)
-  const dayCount = Math.round((endDate.getTime() - startDate.getTime()) / 86400000) + 1
-
-  const buckets: TrendPoint[] = Array.from({ length: dayCount }, (_, i) => {
-    const d = new Date(startDate)
-    d.setDate(d.getDate() + i)
-    return { label: formatDate(d), total: 0 }
-  })
-
-  for (const t of transactions) {
-    if (t.type !== 'expense') continue
-    const idx = Math.round(
-      (new Date(t.date.slice(0, 10)).getTime() - startDate.getTime()) / 86400000
-    )
-    if (idx >= 0 && idx < dayCount) buckets[idx].total += t.amount
-  }
-
   return buckets
 }
 
-function computeBiggestTransactions(
-  transactions: TransactionWithCategory[],
-  limit: number
-): TransactionWithCategory[] {
-  return [...transactions].sort((a, b) => b.amount - a.amount).slice(0, limit)
+/** The largest categories, with the rest added together. */
+function makeSlices(transactions: TransactionWithCategory[]): CategorySlice[] {
+  const all = groupByCategoryKey(transactions)
+  if (all.length <= MAX_SLICES) return all
+  return [
+    ...all.slice(0, MAX_SLICES - 1),
+    {
+      key: 'rest',
+      name: tr('বাকি সব', 'The rest'),
+      color: OTHERS_COLOR,
+      amount: all.slice(MAX_SLICES - 1).reduce((sum, c) => sum + c.amount, 0),
+    },
+  ]
 }
 
 // Only the newest request may write its result.
-let latestAnalyticsRequest = 0
+let latestRequest = 0
 
-export const useAnalyticsStore = create<AnalyticsState>((set, get) => ({
-  period: 'month',
-  totalIncome: 0,
-  totalExpense: 0,
-  incomeVsExpense: [],
-  expenseCategoryBreakdown: [],
-  incomeCategoryBreakdown: [],
-  dailyTotals: [],
-  topCategories: [],
-  biggestTransactions: [],
-  thisMonthExpense: 0,
-  lastMonthExpense: 0,
-  isLoading: false,
-  loadError: false,
+export const useAnalyticsStore = create<AnalyticsState>((set) => ({
+  ...EMPTY,
 
   fetchAnalytics: async (period) => {
-    const request = ++latestAnalyticsRequest
+    const request = ++latestRequest
     const userId = useAuthStore.getState().user?.id
     if (!userId) {
-      set({
-        period,
-        totalIncome: 0,
-        totalExpense: 0,
-        incomeVsExpense: [],
-        expenseCategoryBreakdown: [],
-        incomeCategoryBreakdown: [],
-        dailyTotals: [],
-        topCategories: [],
-        biggestTransactions: [],
-        isLoading: false,
-      })
+      set(EMPTY)
       return
     }
 
-    set({ isLoading: true, period })
-
     const range = getRangeForAnalyticsPeriod(period)
+    const now = new Date()
+    // The month is compared with last month, so that is loaded with it.
+    const lastMonthStart = toDateOnly(new Date(now.getFullYear(), now.getMonth() - 1, 1))
+    const start = period === 'month' ? lastMonthStart : range.start
 
     const rows = await fetchAllRows<TransactionWithCategory>((from, to) =>
       supabase
         .from('transactions')
-        .select('*, category:categories(*)')
+        .select('*, category:categories(*), account:accounts(*)')
         .eq('user_id', userId)
-        .gte('date', range.start)
+        .gte('date', start)
         .lte('date', range.end)
         .order('date', { ascending: true })
         .order('id', { ascending: true })
         .range(from, to)
     )
 
-    if (request !== latestAnalyticsRequest) return
+    if (request !== latestRequest) return
     if (!rows) {
-      set({ isLoading: false, loadError: true })
+      set({ loadError: true })
       return
     }
 
-    const transactions = rows.filter((t) => !isTransfer(t))
+    const counted = rows.filter((t) => !isTransfer(t))
+    const current = counted.filter((t) => t.date.slice(0, 10) >= range.start)
+    const income = current.filter((t) => t.type === 'income')
+    const expense = current.filter((t) => t.type === 'expense')
+    const biggest = (list: TransactionWithCategory[]) =>
+      [...list].sort((a, b) => b.amount - a.amount).slice(0, BIGGEST_COUNT)
 
     set({
-      totalIncome: calculateIncome(transactions),
-      totalExpense: calculateExpense(transactions),
-      incomeVsExpense: bucketIncomeExpense(transactions, period),
-      expenseCategoryBreakdown: bucketCategoryBreakdown(transactions, 'expense'),
-      incomeCategoryBreakdown: bucketCategoryBreakdown(transactions, 'income'),
-      dailyTotals: computeDailyTotals(transactions, range.start, range.end),
-      topCategories: computeTopCategories(transactions, COMPUTE_LIMIT),
-      biggestTransactions: computeBiggestTransactions(transactions, COMPUTE_LIMIT),
-      isLoading: false,
+      totalIncome: calculateIncome(income),
+      totalExpense: calculateExpense(expense),
+      buckets: makeBuckets(current, period),
+      slices: { income: makeSlices(income), expense: makeSlices(expense) },
+      biggest: { income: biggest(income), expense: biggest(expense) },
+      lastMonthExpense:
+        period === 'month'
+          ? calculateExpense(
+              counted.filter(
+                (t) =>
+                  t.date.slice(0, 10) < range.start &&
+                  parseDateOnly(t.date).getDate() <= now.getDate()
+              )
+            )
+          : null,
       loadError: false,
     })
-  },
-
-  fetchMonthlyComparison: async () => {
-    const userId = useAuthStore.getState().user?.id
-    if (!userId) return
-
-    const now = new Date()
-    const lastMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1)
-    const { start: thisMonthStart, end: thisMonthEnd } = getMonthRange(
-      now.getMonth() + 1,
-      now.getFullYear()
-    )
-    const { start: lastMonthStart, end: lastMonthEnd } = getMonthRange(
-      lastMonthDate.getMonth() + 1,
-      lastMonthDate.getFullYear()
-    )
-
-    const rows = await fetchAllRows<TransactionWithCategory>((from, to) =>
-      supabase
-        .from('transactions')
-        .select('*, category:categories(*)')
-        .eq('user_id', userId)
-        .eq('type', 'expense')
-        .gte('date', lastMonthStart)
-        .lte('date', thisMonthEnd)
-        .order('id', { ascending: true })
-        .range(from, to)
-    )
-    if (!rows) return
-
-    let thisMonthExpense = 0
-    let lastMonthExpense = 0
-    for (const t of rows) {
-      if (isTransfer(t)) continue
-      if (t.date >= thisMonthStart && t.date <= thisMonthEnd) thisMonthExpense += t.amount
-      else if (t.date >= lastMonthStart && t.date <= lastMonthEnd) lastMonthExpense += t.amount
-    }
-
-    set({ thisMonthExpense, lastMonthExpense })
-  },
-
-  getIncomeVsExpense: async (period) => {
-    await get().fetchAnalytics(period)
-  },
-
-  getSpendingByCategory: async (period) => {
-    await get().fetchAnalytics(period)
-  },
-
-  getDailyTotals: async (startDate, endDate) => {
-    const userId = useAuthStore.getState().user?.id
-    if (!userId) return
-
-    const { data, error } = await supabase
-      .from('transactions')
-      .select('date, type, amount')
-      .eq('user_id', userId)
-      .eq('type', 'expense')
-      .gte('date', startDate)
-      .lte('date', endDate)
-
-    if (error || !data) return
-
-    set({
-      dailyTotals: computeDailyTotals(
-        data as { date: string; type: TransactionType; amount: number }[],
-        startDate,
-        endDate
-      ),
-    })
-  },
-
-  getTopCategories: async (period, limit) => {
-    await get().fetchAnalytics(period)
-    set((state) => ({ topCategories: state.topCategories.slice(0, limit) }))
-  },
-
-  getBiggestTransactions: async (period, limit) => {
-    await get().fetchAnalytics(period)
-    set((state) => ({ biggestTransactions: state.biggestTransactions.slice(0, limit) }))
   },
 }))

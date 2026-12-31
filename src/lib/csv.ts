@@ -25,7 +25,8 @@ export function buildTransactionsCsv(
     ].join(',')
   )
 
-  return [CSV_HEADER, ...rows].join('\n')
+  // Without the mark at the start, Excel shows Bengali text as garbage.
+  return '\uFEFF' + [CSV_HEADER, ...rows].join('\n')
 }
 
 export interface ParsedCsvRow {

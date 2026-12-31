@@ -2,16 +2,13 @@ import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/fetchAllRows'
 import { isTransfer } from '../lib/transactionGroups'
-import { getRangeForPeriod, getLast7DaysRange, getRangeForExportPeriod } from '../lib/helpers'
-import { formatDayAbbrev } from '../lib/formatters'
+import { getRangeForPeriod, getRangeForExportPeriod } from '../lib/helpers'
 import type { ParsedCsvRow } from '../lib/csv'
 import { useAuthStore } from './authStore'
 import type {
-  DailyTotal,
   DashboardPeriod,
   DateRange,
   ExportFilters,
-  IncomeExpensePoint,
   Transaction,
   TransactionInput,
   TransactionWithCategory,
@@ -28,8 +25,6 @@ interface TransactionState {
   transactions: TransactionWithCategory[]
   income: number
   expense: number
-  dailyTotals: DailyTotal[]
-  weeklyIncomeExpense: IncomeExpensePoint[]
   period: DashboardPeriod
   isLoading: boolean
   dashboardError: boolean
@@ -40,6 +35,8 @@ interface TransactionState {
   // null until it has loaded
   allTimeBalance: number | null
   balanceError: boolean
+  /** Whether anything was ever recorded. null until it has loaded. */
+  hasTransactions: boolean | null
   fetchAllTimeBalance: () => Promise<void>
 
   // Transactions screen: every transaction in the chosen date range
@@ -75,58 +72,6 @@ export function calculateExpense(transactions: Transaction[]): number {
   return transactions
     .filter((t) => t.type === 'expense')
     .reduce((sum, t) => sum + t.amount, 0)
-}
-
-export function groupByDay(transactions: Transaction[]): DailyTotal[] {
-  const { start } = getLast7DaysRange()
-  const days: DailyTotal[] = []
-
-  for (let i = 6; i >= 0; i--) {
-    const date = new Date(start)
-    date.setDate(date.getDate() + (6 - i))
-    days.push({ day: formatDayAbbrev(date), total: 0 })
-  }
-
-  const startDate = new Date(start)
-
-  for (const t of transactions) {
-    if (t.type !== 'expense') continue
-    const txDate = new Date(t.date)
-    const dayIndex = Math.round(
-      (new Date(t.date.slice(0, 10)).getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24)
-    )
-    if (dayIndex >= 0 && dayIndex < 7 && !Number.isNaN(txDate.getTime())) {
-      days[dayIndex].total += t.amount
-    }
-  }
-
-  return days
-}
-
-/** Buckets this calendar month's income/expense into Week 1, Week 2, etc. */
-export function groupByWeekOfMonth(transactions: Transaction[]): IncomeExpensePoint[] {
-  const now = new Date()
-  const year = now.getFullYear()
-  const month = now.getMonth()
-  const daysInMonth = new Date(year, month + 1, 0).getDate()
-  const numWeeks = Math.ceil(daysInMonth / 7)
-
-  const weeks: IncomeExpensePoint[] = Array.from({ length: numWeeks }, (_, i) => ({
-    label: `Week ${i + 1}`,
-    income: 0,
-    expense: 0,
-  }))
-
-  for (const t of transactions) {
-    const d = new Date(t.date.slice(0, 10))
-    if (d.getFullYear() !== year || d.getMonth() !== month) continue
-
-    const weekIndex = Math.min(Math.floor((d.getDate() - 1) / 7), numWeeks - 1)
-    if (t.type === 'income') weeks[weekIndex].income += t.amount
-    else weeks[weekIndex].expense += t.amount
-  }
-
-  return weeks
 }
 
 async function adjustAccountBalance(accountId: string, delta: number): Promise<void> {
@@ -186,13 +131,12 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
   transactions: [],
   income: 0,
   expense: 0,
-  dailyTotals: groupByDay([]),
-  weeklyIncomeExpense: groupByWeekOfMonth([]),
   period: 'month',
   isLoading: false,
   dashboardError: false,
   allTimeBalance: null,
   balanceError: false,
+  hasTransactions: null,
 
   list: [],
   listRange: null,
@@ -207,8 +151,6 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
         transactions: [],
         income: 0,
         expense: 0,
-        dailyTotals: groupByDay([]),
-        weeklyIncomeExpense: groupByWeekOfMonth([]),
         period,
         isLoading: false,
         dashboardError: false,
@@ -222,19 +164,14 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
       period === 'custom' && customRange
         ? customRange
         : getRangeForPeriod(period === 'custom' ? 'month' : period)
-    const last7 = getLast7DaysRange()
-    const thisMonth = getRangeForPeriod('month')
-    const sortedEnds = [periodRange.end, last7.end, thisMonth.end].sort()
-    const start = [periodRange.start, last7.start, thisMonth.start].sort()[0]
-    const end = sortedEnds[sortedEnds.length - 1]
 
     const fetched = await fetchAllRows<TransactionWithCategory>((from, to) =>
       supabase
         .from('transactions')
-        .select('*, category:categories(*)')
+        .select('*, category:categories(*), account:accounts(*)')
         .eq('user_id', userId)
-        .gte('date', start)
-        .lte('date', end)
+        .gte('date', periodRange.start)
+        .lte('date', periodRange.end)
         .order('date', { ascending: false })
         .order('time', { ascending: false, nullsFirst: false })
         .order('id', { ascending: false })
@@ -248,18 +185,11 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
     }
 
     const counted = fetched.filter((t) => !isTransfer(t))
-    const periodTransactions = fetched.filter(
-      (t) => t.date >= periodRange.start && t.date <= periodRange.end
-    )
-
-    const countedInPeriod = periodTransactions.filter((t) => !isTransfer(t))
 
     set({
-      transactions: periodTransactions,
-      income: calculateIncome(countedInPeriod),
-      expense: calculateExpense(countedInPeriod),
-      dailyTotals: groupByDay(counted),
-      weeklyIncomeExpense: groupByWeekOfMonth(counted),
+      transactions: fetched,
+      income: calculateIncome(counted),
+      expense: calculateExpense(counted),
       isLoading: false,
       dashboardError: false,
     })
@@ -268,7 +198,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
   fetchAllTimeBalance: async () => {
     const userId = useAuthStore.getState().user?.id
     if (!userId) {
-      set({ allTimeBalance: null, balanceError: false })
+      set({ allTimeBalance: null, balanceError: false, hasTransactions: null })
       return
     }
 
@@ -289,7 +219,11 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
     const totalIncome = rows.filter((t) => t.type === 'income').reduce((sum, t) => sum + t.amount, 0)
     const totalExpense = rows.filter((t) => t.type === 'expense').reduce((sum, t) => sum + t.amount, 0)
 
-    set({ allTimeBalance: totalIncome - totalExpense, balanceError: false })
+    set({
+      allTimeBalance: totalIncome - totalExpense,
+      balanceError: false,
+      hasTransactions: rows.length > 0,
+    })
   },
 
   fetchTransactions: async (range) => {
@@ -547,8 +481,8 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
       list: [],
       income: 0,
       expense: 0,
-      dailyTotals: groupByDay([]),
       allTimeBalance: 0,
+      hasTransactions: false,
     })
 
     return { error: null }
