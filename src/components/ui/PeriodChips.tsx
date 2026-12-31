@@ -38,10 +38,10 @@ export function PeriodChips<T extends string>({
       ref={rowRef}
       className={
         isScrollable
-          ? `relative -ml-4 flex min-w-0 flex-1 gap-1.5 overflow-x-auto overscroll-x-contain pl-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+          ? `relative -my-1 -ml-4 flex min-w-0 flex-1 gap-1.5 overflow-x-auto overscroll-x-contain pl-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
               hasButtonAfter ? '' : '-mr-4 pr-4'
             }`
-          : 'flex min-w-0 flex-1 gap-[7px]'
+          : '-my-1 flex min-w-0 flex-1 gap-[7px]'
       }
     >
       {options.map((option) => {
@@ -52,11 +52,16 @@ export function PeriodChips<T extends string>({
             type="button"
             onClick={() => onSelect(option.value)}
             aria-pressed={isSelected}
-            className={`h-11 min-w-[44px] whitespace-nowrap rounded-[14px] text-sm ${
-              isScrollable ? 'shrink-0 px-3' : 'flex-1 px-1'
-            } ${isSelected ? 'bg-accent font-semibold text-white' : 'bg-card text-textsecondary'}`}
+            className={`flex h-11 min-w-[44px] items-center ${isScrollable ? 'shrink-0' : 'flex-1'}`}
           >
-            {option.label}
+            {/* Looks slim, while the button around it stays tall enough for a finger. */}
+            <span
+              className={`flex h-9 w-full items-center justify-center whitespace-nowrap rounded-xl text-sm ${
+                isScrollable ? 'px-3' : 'px-1'
+              } ${isSelected ? 'bg-accent font-semibold text-white' : 'bg-card text-textsecondary'}`}
+            >
+              {option.label}
+            </span>
           </button>
         )
       })}
