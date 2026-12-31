@@ -49,17 +49,27 @@ function App() {
 
     const minutes = Number(autoLock)
     let timer: number
+    let lastUsed = Date.now()
 
     function resetTimer() {
+      lastUsed = Date.now()
       window.clearTimeout(timer)
       timer = window.setTimeout(() => lock(), minutes * 60 * 1000)
     }
 
+    // Phones stop timers while the app is in the background.
+    function checkOnReturn() {
+      if (document.visibilityState !== 'visible') return
+      if (Date.now() - lastUsed >= minutes * 60 * 1000) lock()
+    }
+
     const events = ['mousedown', 'touchstart', 'keydown'] as const
     events.forEach((e) => window.addEventListener(e, resetTimer))
+    document.addEventListener('visibilitychange', checkOnReturn)
     resetTimer()
 
     return () => {
+      document.removeEventListener('visibilitychange', checkOnReturn)
       window.clearTimeout(timer)
       events.forEach((e) => window.removeEventListener(e, resetTimer))
     }

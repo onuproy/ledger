@@ -10,7 +10,7 @@ import { PRIMARY_BUTTON } from './styles'
 interface DateSheetProps {
   title: string
   date: string
-  /** Leave out to pick only a day. */
+  /** Leave out to pick only a day. Empty when no time was saved. */
   time?: string
   min?: string
   max?: string
@@ -29,7 +29,7 @@ export function DateSheet({ title, date, time, min, max, onApply, onClose }: Dat
       footer={
         <button
           type="button"
-          disabled={time !== undefined && !clock}
+          disabled={Boolean(time) && !clock}
           onClick={() => {
             onApply(day, clock)
             onClose()

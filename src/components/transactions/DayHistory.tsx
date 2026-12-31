@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { formatCount, formatCurrency, formatGroupDate } from '../../lib/formatters'
 import { displayName } from '../../lib/i18n'
+import { isTransfer } from '../../lib/transactionGroups'
 import type { CategoryGroup, DayGroup } from '../../lib/transactionGroups'
 import type { TransactionWithCategory } from '../../types'
 import { IconTile } from '../ui/IconTile'
@@ -90,7 +91,7 @@ function CategoryRow({ group, renderItem }: CategoryRowProps) {
         </span>
         <span
           className={`shrink-0 whitespace-nowrap text-[15px] font-semibold ${
-            isIncome ? 'text-income' : 'text-expense'
+            group.items.every(isTransfer) ? '' : isIncome ? 'text-income' : 'text-expense'
           }`}
         >
           {isIncome ? '+' : '−'}

@@ -8,13 +8,19 @@ interface BarChartProps {
 const BAR_AREA = 104
 // With more bars than this, amounts above every bar would overlap.
 const MAX_LABELLED = 5
+const MAX_LABEL_LENGTH = 8
 
 /** Bars with their amounts. Tapping one shows its amount when there is no room for all. */
 export function BarChart({ data }: BarChartProps) {
   const [selected, setSelected] = useState<number | null>(null)
   const largest = Math.max(...data.map((d) => d.value))
   const active = selected ?? data.findIndex((d) => d.value === largest)
-  const showAll = data.length <= MAX_LABELLED
+  const amounts = data.map((d) =>
+    data.length <= 3 ? formatCurrency(d.value) : formatCompact(d.value)
+  )
+  const showAll =
+    data.length <= 3 ||
+    (data.length <= MAX_LABELLED && amounts.every((a) => a.length <= MAX_LABEL_LENGTH))
 
   return (
     <div className="flex">
@@ -33,9 +39,7 @@ export function BarChart({ data }: BarChartProps) {
               style={{ height: BAR_AREA + 24 }}
             >
               {isActive && value > 0 && (
-                <span className="whitespace-nowrap text-xs font-semibold">
-                  {data.length <= 3 ? formatCurrency(value) : formatCompact(value)}
-                </span>
+                <span className="whitespace-nowrap text-xs font-semibold">{amounts[i]}</span>
               )}
               <span
                 className={`block w-[62%] max-w-[30px] shrink-0 rounded-t-md bg-bar ${

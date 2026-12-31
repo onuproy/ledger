@@ -6,11 +6,12 @@ import { CategoryTiles } from '../../components/transactions/CategoryTiles'
 import { DayHistory } from '../../components/transactions/DayHistory'
 import { CustomRangeModal } from '../../components/ui/CustomRangeModal'
 import { EmptyState } from '../../components/ui/EmptyState'
+import { FitAmount } from '../../components/ui/FitAmount'
 import { IconTile } from '../../components/ui/IconTile'
 import { ListCard } from '../../components/ui/ListRow'
 import { LoadError } from '../../components/ui/LoadError'
 import { PeriodChips } from '../../components/ui/PeriodChips'
-import { fitAmount, ICON_BUTTON } from '../../components/ui/styles'
+import { ICON_BUTTON } from '../../components/ui/styles'
 import { formatCount, formatCurrency, formatSigned } from '../../lib/formatters'
 import { displayName, tr } from '../../lib/i18n'
 import {
@@ -29,6 +30,7 @@ import type { DateRange, TransactionPeriod } from '../../types'
 
 interface TransactionsLocationState {
   period?: TransactionPeriod
+  offset?: number
   customRange?: DateRange | null
   category?: CategoryTotal
 }
@@ -37,7 +39,7 @@ export function Transactions() {
   const navigate = useNavigate()
   const initialState = useLocation().state as TransactionsLocationState | null
   const [period, setPeriod] = useState<TransactionPeriod>(initialState?.period ?? 'today')
-  const [offset, setOffset] = useState(0)
+  const [offset, setOffset] = useState(initialState?.offset ?? 0)
   const [customRange, setCustomRange] = useState<DateRange | null>(
     initialState?.customRange ?? null
   )
@@ -54,7 +56,7 @@ export function Transactions() {
   const listError = useTransactionStore((s) => s.listError)
   const fetchTransactions = useTransactionStore((s) => s.fetchTransactions)
 
-  const { start, end, title, dates } = getPeriodWindow(period, offset, customRange)
+  const { start, end, title } = getPeriodWindow(period, offset, customRange)
 
   const load = useCallback(() => fetchTransactions({ start, end }), [fetchTransactions, start, end])
 
@@ -67,6 +69,13 @@ export function Transactions() {
     load()
   }, [isAuthLoading, userId, load, version])
 
+  /** Remembers what was open, for coming back from the search. */
+  function openSearch() {
+    const state = { period, offset, customRange, category: selected ?? undefined }
+    navigate('/transactions', { replace: true, state })
+    navigate('/transactions/search', { state })
+  }
+
   function selectPeriod(next: TransactionPeriod) {
     setPeriod(next)
     setOffset(0)
@@ -76,6 +85,8 @@ export function Transactions() {
     setSelected(category)
     window.scrollTo(0, 0)
   }
+
+  const isFirstLoad = isAuthLoading || (isListLoading && list.length === 0)
 
   const categories = useMemo(
     () => groupByCategoryKey(list.filter((t) => !isTransfer(t))),
@@ -99,7 +110,7 @@ export function Transactions() {
           <>
             <button
               type="button"
-              onClick={() => navigate('/transactions/search')}
+              onClick={openSearch}
               className={HEADER_BUTTON}
               aria-label={tr('খুঁজুন', 'Search')}
             >
@@ -125,37 +136,40 @@ export function Transactions() {
           options={getTransactionPeriods()}
           value={period}
           onSelect={selectPeriod}
-          isScrollable
         />
       </TabHeader>
 
       <div className="flex flex-col gap-4 px-4 pt-2">
         {listError ? (
           <LoadError title={tr('লেনদেন আনা যায়নি', "Couldn't load your transactions")} onRetry={load} />
-        ) : isAuthLoading || (isListLoading && list.length === 0) ? (
-          <div className="flex animate-pulse flex-col gap-4">
-            <div className="h-[126px] rounded-[20px] bg-card" />
-            <div className="h-40 rounded-[20px] bg-card" />
-            <div className="h-40 rounded-[20px] bg-card" />
-          </div>
         ) : (
           <>
-            {selected ? (
-              <SelectedCategory
-                category={selected}
-                dates={dates}
-                amount={history.reduce((sum, t) => sum + t.amount, 0)}
-                onClear={() => selectCategory(null)}
-              />
-            ) : (
-              <Summary
+            <section className="panel px-2 pb-3.5 pt-1.5">
+              <PeriodStepper
                 title={title}
-                expense={sumByType(list, 'expense')}
-                income={sumByType(list, 'income')}
                 canStep={period !== 'custom'}
                 isCurrent={offset === 0}
                 onStep={(by) => setOffset((o) => Math.max(0, o + by))}
               />
+              {selected ? (
+                <SelectedCategory
+                  category={selected}
+                  amount={isFirstLoad ? null : history.reduce((sum, t) => sum + t.amount, 0)}
+                  onClear={() => selectCategory(null)}
+                />
+              ) : (
+                <Totals
+                  expense={isFirstLoad ? null : sumByType(list, 'expense')}
+                  income={isFirstLoad ? null : sumByType(list, 'income')}
+                />
+              )}
+            </section>
+
+            {isFirstLoad && (
+              <div className="flex animate-pulse flex-col gap-4">
+                <div className="h-40 rounded-[20px] bg-card" />
+                <div className="h-40 rounded-[20px] bg-card" />
+              </div>
             )}
 
             {!selected && expenseCategories.length > 0 && (
@@ -204,7 +218,7 @@ export function Transactions() {
               />
             ))}
 
-            {days.length === 0 && (
+            {!isFirstLoad && days.length === 0 && (
               <EmptyState
                 icon={ReceiptText}
                 title={tr('এই সময়ে কোনো লেনদেন নেই', 'No transactions in this period')}
@@ -230,102 +244,95 @@ export function Transactions() {
   )
 }
 
-interface SummaryProps {
+interface PeriodStepperProps {
   title: string
-  expense: number
-  income: number
   canStep: boolean
   isCurrent: boolean
   /** 1 goes one period back, -1 one forward. */
   onStep: (by: 1 | -1) => void
 }
 
-function Summary({ title, expense, income, canStep, isCurrent, onStep }: SummaryProps) {
+function PeriodStepper({ title, canStep, isCurrent, onStep }: PeriodStepperProps) {
   return (
-    <section className="panel px-2 pb-3.5 pt-1.5">
-      <div className="flex min-h-[44px] items-center justify-between">
-        {canStep && (
-          <button
-            type="button"
-            onClick={() => onStep(1)}
-            className={ICON_BUTTON}
-            aria-label={tr('আগের সময়', 'Previous period')}
-          >
-            <ChevronLeft size={20} />
-          </button>
-        )}
-        <h2 aria-live="polite" className="flex-1 text-center text-[15px] font-semibold">
-          {title}
-        </h2>
-        {canStep && (
-          <button
-            type="button"
-            onClick={() => onStep(-1)}
-            disabled={isCurrent}
-            className={`${ICON_BUTTON} disabled:text-textsecondary disabled:opacity-40`}
-            aria-label={tr('পরের সময়', 'Next period')}
-          >
-            <ChevronRight size={20} />
-          </button>
-        )}
-      </div>
-      <div className="grid grid-cols-3 gap-2 px-1.5 pt-0.5">
-        <SummaryValue
-          label={tr('খরচ', 'Expense')}
-          value={formatCurrency(expense)}
-          className="bg-expense-tint text-expense"
-        />
-        <SummaryValue
-          label={tr('আয়', 'Income')}
-          value={formatCurrency(income)}
-          className="bg-income-tint text-income"
-        />
-        <SummaryValue
-          label={tr('বাকি', 'Left over')}
-          value={formatSigned(income - expense)}
-          className="bg-surface text-textprimary"
-        />
-      </div>
-    </section>
+    <div className="flex min-h-[44px] items-center justify-between">
+      {canStep && (
+        <button
+          type="button"
+          onClick={() => onStep(1)}
+          className={ICON_BUTTON}
+          aria-label={tr('আগের সময়', 'Previous period')}
+        >
+          <ChevronLeft size={20} />
+        </button>
+      )}
+      <h2 aria-live="polite" className="flex-1 text-center text-[15px] font-semibold">
+        {title}
+      </h2>
+      {canStep && (
+        <button
+          type="button"
+          onClick={() => onStep(-1)}
+          disabled={isCurrent}
+          className={`${ICON_BUTTON} disabled:text-textsecondary disabled:opacity-40`}
+          aria-label={tr('পরের সময়', 'Next period')}
+        >
+          <ChevronRight size={20} />
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** The amounts are null while they load. */
+function Totals({ expense, income }: { expense: number | null; income: number | null }) {
+  return (
+    <div className="grid grid-cols-3 gap-1.5 px-1.5 pt-0.5">
+      <SummaryValue
+        label={tr('খরচ', 'Expense')}
+        value={expense === null ? '…' : formatCurrency(expense)}
+        className="bg-expense-tint text-expense"
+      />
+      <SummaryValue
+        label={tr('আয়', 'Income')}
+        value={income === null ? '…' : formatCurrency(income)}
+        className="bg-income-tint text-income"
+      />
+      <SummaryValue
+        label={tr('বাকি', 'Left over')}
+        value={income === null || expense === null ? '…' : formatSigned(income - expense)}
+        className="bg-surface text-textprimary"
+      />
+    </div>
   )
 }
 
 function SummaryValue(props: { label: string; value: string; className: string }) {
   return (
-    <div className={`min-w-0 rounded-[13px] px-2.5 py-2 ${props.className}`}>
+    <div className={`min-w-0 rounded-[13px] px-2 py-2 ${props.className}`}>
       <p className="text-xs text-textsecondary">{props.label}</p>
-      <p
-        className="font-semibold leading-snug [overflow-wrap:anywhere]"
-        style={fitAmount(props.value, 15.5, '33.3vw - 46px')}
-      >
-        {props.value}
-      </p>
+      <FitAmount value={props.value} size={15.5} className="font-semibold" />
     </div>
   )
 }
 
 interface SelectedCategoryProps {
   category: CategoryTotal
-  dates: string
-  amount: number
+  /** null while it loads. */
+  amount: number | null
   onClear: () => void
 }
 
-function SelectedCategory({ category, dates, amount, onClear }: SelectedCategoryProps) {
+function SelectedCategory({ category, amount, onClear }: SelectedCategoryProps) {
   return (
-    <section className="panel flex items-center gap-3 p-3.5">
+    <div className="flex items-center gap-3 px-1.5 pt-0.5">
       <IconTile icon={category.icon} color={category.color} size={48} />
       <div className="min-w-0 flex-1">
-        <h2 className="break-words text-[13px] text-textsecondary">
-          {displayName(category.name)} · {dates}
-        </h2>
-        <p
-          className={`text-[23px] font-bold leading-tight [overflow-wrap:anywhere] ${
-            category.type === 'income' ? 'text-income' : ''
-          }`}
-        >
-          {formatCurrency(amount)}
-        </p>
+        <h3 className="break-words text-[13px] text-textsecondary">{displayName(category.name)}</h3>
+        <FitAmount
+          value={amount === null ? '…' : formatCurrency(amount)}
+          size={23}
+          className={`font-bold ${category.type === 'income' ? 'text-income' : ''}`}
+        />
       </div>
       <button
         type="button"
@@ -335,6 +342,6 @@ function SelectedCategory({ category, dates, amount, onClear }: SelectedCategory
       >
         <X size={19} />
       </button>
-    </section>
+    </div>
   )
 }

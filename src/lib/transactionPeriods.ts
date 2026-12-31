@@ -3,7 +3,7 @@ import { toDateOnly } from './helpers'
 import { formatDate, formatDateRange, formatGroupDate, formatMonthYear } from './formatters'
 import { localDigits, tr } from './i18n'
 
-const DAY_COUNTS = { '2d': 2, '3d': 3, '4d': 4, '7d': 7 } as const
+const DAY_COUNTS = { '2d': 2, '3d': 3, '4d': 4, '5d': 5, '7d': 7, '15d': 15 } as const
 
 export function getTransactionPeriods(): {
   value: Exclude<TransactionPeriod, 'custom'>
@@ -15,8 +15,10 @@ export function getTransactionPeriods(): {
     { value: '2d', label: tr('২ দিন', '2 days') },
     { value: '3d', label: tr('৩ দিন', '3 days') },
     { value: '4d', label: tr('৪ দিন', '4 days') },
+    { value: '5d', label: tr('৫ দিন', '5 days') },
     { value: '7d', label: tr('৭ দিন', '7 days') },
-    { value: 'month', label: tr('মাস', 'Month') },
+    { value: '15d', label: tr('১৫ দিন', '15 days') },
+    { value: 'month', label: tr('এই মাস', 'Month') },
     { value: 'year', label: tr('বছর', 'Year') },
   ]
 }
@@ -45,7 +47,7 @@ export function getPeriodWindow(
     return { ...customRange, title: text, dates: text }
   }
 
-  if (period === '2d' || period === '3d' || period === '4d' || period === '7d') {
+  if (period === '2d' || period === '3d' || period === '4d' || period === '5d' || period === '7d' || period === '15d') {
     const count = DAY_COUNTS[period]
     const end = addDays(today, -offset * count)
     const start = addDays(end, 1 - count)

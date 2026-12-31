@@ -5,6 +5,8 @@ interface SegmentedControlProps<T extends string> {
   onChange: (value: T) => void
   /** The track sits directly on the page instead of on a card or form. */
   onPage?: boolean
+  /** The track sits on a card, where the usual colour is too close in the dark theme. */
+  onCard?: boolean
 }
 
 export function SegmentedControl<T extends string>({
@@ -13,12 +15,15 @@ export function SegmentedControl<T extends string>({
   value,
   onChange,
   onPage = false,
+  onCard = false,
 }: SegmentedControlProps<T>) {
   return (
     <div
       role="group"
       aria-label={label}
-      className={`flex shrink-0 gap-1 rounded-2xl p-1 ${onPage ? 'bg-card shadow-panel' : 'bg-segment'}`}
+      className={`flex shrink-0 gap-1 rounded-2xl p-1 ${
+        onPage ? 'bg-card shadow-panel' : onCard ? 'bg-surface' : 'bg-segment'
+      }`}
     >
       {options.map((option) => (
         <button

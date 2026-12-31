@@ -122,6 +122,7 @@ export function Settings() {
   const navigate = useNavigate()
   const logout = useAuthStore((s) => s.logout)
 
+  const isProfileLoaded = useProfileStore((s) => s.loadedUserId !== null)
   const profileName = useProfileStore((s) => s.name)
   const profileEmail = useProfileStore((s) => s.email)
   const avatarColor = useProfileStore((s) => s.avatarColor)
@@ -147,6 +148,9 @@ export function Settings() {
   const deleteAllTransactions = useTransactionStore((s) => s.deleteAllTransactions)
   const importTransactions = useTransactionStore((s) => s.importTransactions)
 
+  const [pendingImport, setPendingImport] = useState<ReturnType<
+    typeof parseTransactionsCsv
+  > | null>(null)
   const [choice, setChoice] = useState<Choice | null>(null)
   const [showEditProfile, setShowEditProfile] = useState(false)
   const [showPinSetup, setShowPinSetup] = useState(false)
@@ -207,31 +211,39 @@ export function Settings() {
     if (!file) return
 
     const text = await file.text()
-    const rows = parseTransactionsCsv(text)
+    const parsed = parseTransactionsCsv(text)
 
-    if (rows.length === 0) {
+    if (parsed.rows.length === 0) {
       setToast({ message: tr('এই CSV ফাইলে কোনো লেনদেন পাওয়া যায়নি', 'No transactions found in that CSV'), type: 'error' })
       return
     }
 
+    setPendingImport(parsed)
+  }
+
+  async function handleConfirmImport() {
+    if (!pendingImport) return
+    const { rows, unreadable } = pendingImport
+    setPendingImport(null)
     setIsImporting(true)
-    const result = await importTransactions(rows)
+    const { imported, skipped: notSaved } = await importTransactions(rows)
+    const skipped = notSaved + unreadable
     setIsImporting(false)
     setToast({
       message: [
         tr(
-          `${localDigits(result.imported)}টি লেনদেন আনা হয়েছে।`,
-          `Imported ${result.imported}.`
+          `${localDigits(imported)}টি লেনদেন আনা হয়েছে।`,
+          `Imported ${imported}.`
         ),
-        result.skipped > 0 &&
+        skipped > 0 &&
           tr(
-            `${localDigits(result.skipped)}টি বাদ গেছে: ক্যাটাগরি বা অ্যাকাউন্ট মেলেনি, অথবা সেভ হয়নি।`,
-            `Skipped ${result.skipped}: the category or account isn't in Ledger, or saving failed.`
+            `${localDigits(skipped)}টি বাদ গেছে: ক্যাটাগরি বা অ্যাকাউন্ট মেলেনি, অথবা সেভ হয়নি।`,
+            `Skipped ${skipped}: the category or account isn't in Ledger, or saving failed.`
           ),
       ]
         .filter(Boolean)
         .join(' '),
-      type: result.skipped > 0 ? 'error' : 'success',
+      type: skipped > 0 ? 'error' : 'success',
     })
   }
 
@@ -275,8 +287,10 @@ export function Settings() {
           <button
             type="button"
             onClick={() => setShowEditProfile(true)}
+            // The form starts from the saved profile, so that has to be here first.
+            disabled={!isProfileLoaded}
             aria-label={tr('প্রোফাইল বদলান', 'Edit profile')}
-            className="h-11 shrink-0 rounded-[14px] bg-tint px-4 text-sm font-semibold text-accent"
+            className="h-11 shrink-0 rounded-[14px] bg-tint px-4 text-sm font-semibold text-accent disabled:opacity-50"
           >
             {tr('বদলান', 'Edit')}
           </button>
@@ -519,6 +533,24 @@ export function Settings() {
       )}
 
       {showPrivacyPolicy && <PrivacyPolicyModal onClose={() => setShowPrivacyPolicy(false)} />}
+
+      {pendingImport && (
+        <ConfirmDialog
+          icon={Upload}
+          title={tr(
+            `${localDigits(pendingImport.rows.length)}টি লেনদেন আনবেন?`,
+            `Import ${pendingImport.rows.length} transactions?`
+          )}
+          message={tr(
+            'এগুলো আপনার হিসাবে যোগ হবে, আর অ্যাকাউন্টের টাকাও সেই অনুযায়ী বদলাবে। একই ফাইল আগে এনে থাকলে লেনদেনগুলো দুইবার হয়ে যাবে।',
+            'They are added to your records and change the money in your accounts. If you imported this file before, they will be there twice.'
+          )}
+          confirmLabel={tr('হ্যাঁ, আনুন', 'Yes, import')}
+          isDestructive={false}
+          onConfirm={handleConfirmImport}
+          onCancel={() => setPendingImport(null)}
+        />
+      )}
 
       {showClearConfirm && (
         <ConfirmDialog

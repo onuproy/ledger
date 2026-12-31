@@ -1,9 +1,9 @@
 import { formatCurrency, formatPercent } from '../../lib/formatters'
 import { displayName } from '../../lib/i18n'
 import type { CategoryTotal } from '../../lib/transactionGroups'
+import { FitAmount } from '../ui/FitAmount'
 import { IconTile } from '../ui/IconTile'
 import { ProgressBar } from '../ui/ProgressBar'
-import { fitAmount } from '../ui/styles'
 
 interface CategoryTilesProps {
   /** Largest first. */
@@ -31,12 +31,11 @@ export function CategoryTiles({ items, onSelect }: CategoryTilesProps) {
               <span className="min-w-0 truncate">{displayName(item.name)}</span>
               <span className="shrink-0 text-xs">{formatPercent(item.amount, total)}</span>
             </span>
-            <span
-              className="mb-[5px] block font-semibold leading-tight [overflow-wrap:anywhere]"
-              style={fitAmount(formatCurrency(item.amount), 15, '50vw - 91px')}
-            >
-              {formatCurrency(item.amount)}
-            </span>
+            <FitAmount
+              value={formatCurrency(item.amount)}
+              size={15}
+              className="mb-[5px] font-semibold"
+            />
             <ProgressBar percentage={(item.amount / largest) * 100} height={4} />
           </span>
         </button>

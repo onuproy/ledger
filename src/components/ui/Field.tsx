@@ -46,8 +46,6 @@ export function PasswordField({ onChange, autoComplete, ...props }: PasswordFiel
     <Field
       {...props}
       type={isVisible ? 'text' : 'password'}
-      required
-      minLength={autoComplete === 'new-password' ? 6 : undefined}
       autoComplete={autoComplete}
       onChange={(e) => onChange(e.target.value)}
       end={
@@ -180,7 +178,7 @@ export function PickButton({ label, value, icon: Icon, onClick, isActive = false
       >
         <Icon size={19} strokeWidth={1.8} className="shrink-0 text-accent" />
         <span className="min-w-0 flex-1 truncate">{value}</span>
-        <ChevronDown size={17} className="shrink-0 text-textsecondary" />
+        <ChevronDown size={17} className="shrink-0 text-textsecondary max-[359px]:hidden" />
       </button>
     </div>
   )

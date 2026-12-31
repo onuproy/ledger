@@ -4,6 +4,7 @@ import { Mail, MailCheck } from 'lucide-react'
 import { AuthError, AuthLayout, AuthLink } from '../../components/auth/AuthLayout'
 import { Field } from '../../components/ui/Field'
 import { PRIMARY_BUTTON } from '../../components/ui/styles'
+import { checkAuthForm } from '../../lib/authForm'
 import { errorText, tr } from '../../lib/i18n'
 import { supabase } from '../../lib/supabase'
 
@@ -15,6 +16,11 @@ export function ForgotPasswordScreen() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
+    const problem = checkAuthForm({ email })
+    if (problem) {
+      setError(problem)
+      return
+    }
     setIsSubmitting(true)
     setError(null)
 
@@ -53,13 +59,12 @@ export function ForgotPasswordScreen() {
           )}
         </p>
       ) : (
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-4">
           <Field
             label={tr('ইমেইল', 'Email')}
             icon={Mail}
             type="email"
             autoComplete="email"
-            required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder={tr('আপনার ইমেইল', 'Your email')}

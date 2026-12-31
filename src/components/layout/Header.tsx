@@ -6,8 +6,15 @@ import { ICON_BUTTON } from '../ui/styles'
 
 const BAR = 'sticky top-0 z-20 bg-surface pt-[env(safe-area-inset-top)]'
 
+interface HeaderProps {
+  title: string
+  backTo: string
+  /** Handed back to the page, so it can open as it was left. */
+  backState?: unknown
+}
+
 /** The title bar of a page that is opened from another one. */
-export function Header({ title, backTo }: { title: string; backTo: string }) {
+export function Header({ title, backTo, backState }: HeaderProps) {
   const navigate = useNavigate()
 
   return (
@@ -15,7 +22,7 @@ export function Header({ title, backTo }: { title: string; backTo: string }) {
       <div className="flex items-center px-1.5 py-2">
         <button
           type="button"
-          onClick={() => navigate(backTo)}
+          onClick={() => navigate(backTo, { state: backState })}
           className={ICON_BUTTON}
           aria-label={tr('পেছনে যান', 'Back')}
         >

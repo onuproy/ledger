@@ -13,7 +13,10 @@ import { displayName, errorText, localDigits, tr } from '../../lib/i18n'
 import { TRANSFER_NAME } from '../../lib/transactionGroups'
 import { useAuthStore } from '../../store/authStore'
 import { useCategoryStore } from '../../store/categoryStore'
+import { useEntryStore } from '../../store/entryStore'
 import type { Category, TransactionType } from '../../types'
+
+const mayBeUsed = () => tr('কিছু লেনদেনে এটা থাকতে পারে।', 'Some transactions may use it.')
 
 /** The app's own categories. Transfers are recognised by the name of theirs. */
 const isLocked = (category: Category) => category.is_default || category.name === TRANSFER_NAME
@@ -28,11 +31,18 @@ export function CategoriesScreen() {
 
   const isAuthLoading = useAuthStore((s) => s.isLoading)
   const userId = useAuthStore((s) => s.user?.id)
-  const { categories, transactionCounts, usageCounts, loadError, fetchCategories, deleteCategory } =
-    useCategoryStore()
+  const version = useEntryStore((s) => s.version)
+  const {
+    categories,
+    transactionCounts,
+    usageCounts,
+    didCountFail,
+    loadError,
+    fetchCategories,
+    deleteCategory,
+  } = useCategoryStore()
 
   const load = useCallback(() => {
-    setIsLoading(true)
     fetchCategories().finally(() => setIsLoading(false))
   }, [fetchCategories])
 
@@ -41,7 +51,7 @@ export function CategoriesScreen() {
     // hasn't finished yet, so fetching immediately would read a
     // not-yet-populated user id and silently return no categories.
     if (!isAuthLoading) load()
-  }, [isAuthLoading, userId, load])
+  }, [isAuthLoading, userId, load, version])
 
   async function handleConfirmDelete() {
     if (!deleteTarget || isDeleting) return
@@ -82,7 +92,10 @@ export function CategoriesScreen() {
         ) : loadError ? (
           <LoadError
             title={tr('ক্যাটাগরি আনা যায়নি', "Couldn't load your categories")}
-            onRetry={load}
+            onRetry={() => {
+              setIsLoading(true)
+              load()
+            }}
           />
         ) : (
           <>
@@ -96,12 +109,14 @@ export function CategoriesScreen() {
                       icon={<IconTile icon={category.icon} color={category.color} size={40} />}
                       title={displayName(category.name)}
                       detail={
-                        count > 0
-                          ? tr(
-                              `এই মাসে ${localDigits(count)}টি লেনদেন`,
-                              `${count} transaction${count === 1 ? '' : 's'} this month`
-                            )
-                          : tr('এই মাসে লেনদেন নেই', 'No transactions this month')
+                        didCountFail
+                          ? undefined
+                          : count > 0
+                            ? tr(
+                                `এই মাসে ${localDigits(count)}টি লেনদেন`,
+                                `${count} transaction${count === 1 ? '' : 's'} this month`
+                              )
+                            : tr('এই মাসে লেনদেন নেই', 'No transactions this month')
                       }
                       {...(isLocked(category)
                         ? {
@@ -120,10 +135,7 @@ export function CategoriesScreen() {
                 })}
               </ListCard>
             ) : (
-              <EmptyState
-                icon={LayoutGrid}
-                title={tr('কোনো ক্যাটাগরি নেই', 'No categories yet')}
-              />
+              <EmptyState icon={LayoutGrid} title={tr('কোনো ক্যাটাগরি নেই', 'No categories yet')} />
             )}
             {shown.some(isLocked) && (
               <p className="px-1 text-[12.5px] text-textsecondary">
@@ -171,7 +183,9 @@ export function CategoriesScreen() {
                   `${localDigits(deleteCount)}টি লেনদেনে এটা আছে।`,
                   `${deleteCount} transaction${deleteCount === 1 ? ' uses' : 's use'} it.`
                 )} ${forGood}`
-              : forGood
+              : didCountFail
+                ? `${mayBeUsed()} ${forGood}`
+                : forGood
           }
           isBusy={isDeleting}
           onConfirm={handleConfirmDelete}

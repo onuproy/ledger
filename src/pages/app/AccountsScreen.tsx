@@ -4,6 +4,7 @@ import { Header } from '../../components/layout/Header'
 import { AccountSheet } from '../../components/settings/AccountSheet'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { EmptyState } from '../../components/ui/EmptyState'
+import { FitAmount } from '../../components/ui/FitAmount'
 import { IconTile } from '../../components/ui/IconTile'
 import { AddRowButton } from '../../components/ui/ListRow'
 import { LoadError } from '../../components/ui/LoadError'
@@ -25,7 +26,7 @@ export function AccountsScreen() {
   const isAuthLoading = useAuthStore((s) => s.isLoading)
   const userId = useAuthStore((s) => s.user?.id)
   const version = useEntryStore((s) => s.version)
-  const { accounts, transactionCounts, loadError, fetchAccounts, deleteAccount } =
+  const { accounts, transactionCounts, didCountFail, loadError, fetchAccounts, deleteAccount } =
     useAccountStore()
 
   const load = useCallback(() => {
@@ -81,9 +82,11 @@ export function AccountsScreen() {
             {accounts.length > 0 ? (
               <section className="rounded-[22px] bg-hero px-4 py-3.5 text-white">
                 <h2 className="text-[13px] text-[#c3cbf0]">{tr('মোট আছে', 'In total')}</h2>
-                <p className="text-[27px] font-bold leading-tight [overflow-wrap:anywhere]">
-                  {formatSigned(accounts.reduce((sum, a) => sum + a.balance, 0))}
-                </p>
+                <FitAmount
+                  value={formatSigned(accounts.reduce((sum, a) => sum + a.balance, 0))}
+                  size={27}
+                  className="font-bold"
+                />
                 <p className="text-[13px] text-[#c3cbf0]">
                   {tr(
                     `${localDigits(accounts.length)}টি অ্যাকাউন্টে`,
@@ -110,23 +113,26 @@ export function AccountsScreen() {
                 className="panel flex w-full items-center gap-3 px-3.5 py-[13px] text-left"
               >
                 <IconTile icon={account.icon} color={account.color} size={46} />
-                <span className="min-w-0 flex-1">
-                  <span className="block break-words text-[15.5px] font-semibold leading-snug">
-                    {displayName(account.name)}
+                {/* A long amount goes under the name instead of squeezing it. */}
+                <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5">
+                  <span className="min-w-[118px] flex-1">
+                    <span className="block break-words text-[15.5px] font-semibold leading-snug">
+                      {displayName(account.name)}
+                    </span>
+                    <span className="block text-[12.5px] text-textsecondary">
+                      {account.is_default
+                        ? tr('প্রধান অ্যাকাউন্ট', 'Main account')
+                        : accountTypeLabel(account.type)}
+                      {!didCountFail && ` · ${formatCount(transactionCounts[account.id] ?? 0)}`}
+                    </span>
                   </span>
-                  <span className="block text-[12.5px] text-textsecondary">
-                    {account.is_default
-                      ? tr('প্রধান অ্যাকাউন্ট', 'Main account')
-                      : accountTypeLabel(account.type)}{' '}
-                    · {formatCount(transactionCounts[account.id] ?? 0)}
+                  <span
+                    className={`shrink-0 text-[17px] font-bold ${
+                      account.balance < 0 ? 'text-expense' : ''
+                    }`}
+                  >
+                    {formatSigned(account.balance)}
                   </span>
-                </span>
-                <span
-                  className={`shrink-0 text-[17px] font-bold ${
-                    account.balance < 0 ? 'text-expense' : ''
-                  }`}
-                >
-                  {formatSigned(account.balance)}
                 </span>
                 <ChevronRight size={18} className="shrink-0 text-textsecondary" />
               </button>
@@ -169,7 +175,9 @@ export function AccountsScreen() {
                   `${localDigits(deleteCount)}টি লেনদেনে এই অ্যাকাউন্ট আছে।`,
                   `${deleteCount} transaction${deleteCount === 1 ? ' uses' : 's use'} this account.`
                 )} ${forGood}`
-              : forGood
+              : didCountFail
+                ? `${tr('কিছু লেনদেনে এই অ্যাকাউন্ট থাকতে পারে।', 'Some transactions may use this account.')} ${forGood}`
+                : forGood
           }
           isBusy={isDeleting}
           onConfirm={handleConfirmDelete}

@@ -78,7 +78,7 @@ export function PinPad({ value, onChange, isWrong, onFingerprint, onSheet }: Pin
               key={k}
               type="button"
               onClick={() => value.length < PIN_LENGTH && onChange(value + k)}
-              className={`${key} text-[25px] font-medium ${onSheet ? 'bg-segment' : 'bg-card'}`}
+              className={`${key} text-[25px] font-medium ${onSheet ? 'bg-surface' : 'bg-card'}`}
             >
               {localDigits(k)}
             </button>

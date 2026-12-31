@@ -87,7 +87,7 @@ export function TransactionItem({
         </div>
         <p
           className={`shrink-0 whitespace-nowrap text-[15px] font-semibold ${
-            isIncome ? 'text-income' : 'text-expense'
+            transfer ? '' : isIncome ? 'text-income' : 'text-expense'
           }`}
         >
           {isIncome ? '+' : '−'}

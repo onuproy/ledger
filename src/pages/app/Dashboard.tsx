@@ -59,7 +59,7 @@ export function Dashboard() {
   const [period, setPeriod] = useState<DashboardPeriod>('month')
   const [customRange, setCustomRange] = useState<DateRange | null>(null)
   const [showCustomModal, setShowCustomModal] = useState(false)
-  const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
+  const [loadedKey, setLoadedKey] = useState<string | null>(null)
 
   const isAuthLoading = useAuthStore((s) => s.isLoading)
   const userId = useAuthStore((s) => s.user?.id)
@@ -80,6 +80,10 @@ export function Dashboard() {
   } = useTransactionStore()
   const { overview, fetchBudgetOverview } = useBudgetStore()
 
+  // The numbers on screen belong to another period until these are the same.
+  const periodKey = period === 'custom' ? `${customRange?.start}/${customRange?.end}` : period
+  const isOtherPeriod = loadedKey !== periodKey
+
   const load = useCallback(
     () =>
       Promise.all([
@@ -96,29 +100,24 @@ export function Dashboard() {
     // immediately would read a not-yet-populated user id and silently zero
     // everything out with no retry once auth actually resolves.
     if (isAuthLoading) return
-    load().finally(() => setHasLoadedOnce(true))
-  }, [isAuthLoading, userId, load, version])
-
-  useEffect(() => {
-    function handleFocus() {
-      if (!isAuthLoading) load()
+    let isStale = false
+    load().finally(() => {
+      if (!isStale) setLoadedKey(periodKey)
+    })
+    return () => {
+      isStale = true
     }
-
-    window.addEventListener('focus', handleFocus)
-    return () => window.removeEventListener('focus', handleFocus)
-  }, [isAuthLoading, load])
+  }, [isAuthLoading, userId, load, periodKey, version])
 
   const categories = useMemo(
-    () =>
-      groupByCategoryKey(transactions.filter((t) => t.type === 'expense' && !isTransfer(t))),
+    () => groupByCategoryKey(transactions.filter((t) => t.type === 'expense' && !isTransfer(t))),
     [transactions]
   )
   const topCategories = categories.slice(0, TOP_CATEGORIES)
   const otherCategories = categories.slice(TOP_CATEGORIES)
   const otherAmount = otherCategories.reduce((sum, c) => sum + c.amount, 0)
 
-  const money = (amount: number) =>
-    isHidden ? `${currencySymbol()}••••` : formatCurrency(amount)
+  const money = (amount: number) => (isHidden ? `${currencySymbol()}••••` : formatCurrency(amount))
   const historyState = { period, customRange }
   const prefix = periodPrefix(period)
 
@@ -126,7 +125,7 @@ export function Dashboard() {
     <>
       <HomeHeader />
 
-      {isAuthLoading || !hasLoadedOnce ? (
+      {isAuthLoading || loadedKey === null ? (
         <div className="flex animate-pulse flex-col gap-4 px-4 pt-1">
           <div className="h-[164px] rounded-[22px] bg-card" />
           <div className="h-11 rounded-[14px] bg-card" />
@@ -137,8 +136,8 @@ export function Dashboard() {
         <div className="flex flex-col gap-4 px-4 pt-1">
           <BalanceCard
             balance={balanceError ? null : allTimeBalance}
-            income={dashboardError ? null : income}
-            expense={dashboardError ? null : expense}
+            income={dashboardError || isOtherPeriod ? null : income}
+            expense={dashboardError || isOtherPeriod ? null : expense}
             incomeLabel={tr(`${prefix} আয়`, `${prefix} income`)}
             expenseLabel={tr(`${prefix} খরচ`, `${prefix} expense`)}
             isLoading={isLoading}
@@ -172,7 +171,15 @@ export function Dashboard() {
 
           <BudgetAlertCard items={overview} formatAmount={money} />
 
+          {isOtherPeriod && (
+            <div className="flex animate-pulse flex-col gap-4">
+              <div className="h-60 rounded-[20px] bg-card" />
+              <div className="h-52 rounded-[20px] bg-card" />
+            </div>
+          )}
+
           {!dashboardError &&
+            !isOtherPeriod &&
             (transactions.length === 0 ? (
               <EmptyState
                 icon={ReceiptText}

@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChartPie } from 'lucide-react'
 import { BarChart } from '../../components/charts/BarChart'
 import { DonutChart } from '../../components/charts/DonutChart'
 import { Header, SectionTitle } from '../../components/layout/Header'
 import { TransactionItem } from '../../components/transactions/TransactionItem'
 import { EmptyState } from '../../components/ui/EmptyState'
+import { FitAmount } from '../../components/ui/FitAmount'
 import { ListCard } from '../../components/ui/ListRow'
 import { LoadError } from '../../components/ui/LoadError'
 import { PeriodChips } from '../../components/ui/PeriodChips'
@@ -46,18 +47,22 @@ export function Analytics() {
     fetchAnalytics,
   } = useAnalyticsStore()
 
-  const load = useCallback(
-    () => fetchAnalytics(period).then(() => setLoadedPeriod(period)),
-    [fetchAnalytics, period]
-  )
+  const [retryCount, setRetryCount] = useState(0)
 
   useEffect(() => {
     // Wait for auth to resolve — on a hard reload landing directly on this
     // route, authStore.initialize() hasn't finished yet, so fetching
     // immediately would read a not-yet-populated user id and silently
     // show all-zero totals with no retry once auth actually resolves.
-    if (!isAuthLoading) load()
-  }, [isAuthLoading, userId, load, version])
+    if (isAuthLoading) return
+    let isStale = false
+    fetchAnalytics(period).then(() => {
+      if (!isStale) setLoadedPeriod(period)
+    })
+    return () => {
+      isStale = true
+    }
+  }, [isAuthLoading, userId, period, fetchAnalytics, version, retryCount])
 
   const saved = totalIncome - totalExpense
   const isExpense = type === 'expense'
@@ -103,7 +108,7 @@ export function Analytics() {
             title={tr('বিশ্লেষণ আনা যায়নি', "Couldn't load your analytics")}
             onRetry={() => {
               setLoadedPeriod(null)
-              load()
+              setRetryCount((c) => c + 1)
             }}
           />
         ) : (
@@ -205,9 +210,7 @@ function Stat({ label, value, className, detail }: StatProps) {
   return (
     <div className="panel min-w-0 rounded-2xl px-[13px] py-[11px]">
       <p className="text-[12.5px] text-textsecondary">{label}</p>
-      <p className={`text-lg font-bold leading-snug [overflow-wrap:anywhere] ${className}`}>
-        {value}
-      </p>
+      <FitAmount value={value} size={18} className={`py-0.5 font-bold ${className}`} />
       {detail && <p className="text-xs text-textsecondary">{detail}</p>}
     </div>
   )

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ArrowUpDown, CalendarDays, Camera, Ellipsis, Plus, Wallet } from 'lucide-react'
 import { formatDate, formatDay, formatSigned } from '../../lib/formatters'
@@ -9,6 +9,7 @@ import { useAccountStore } from '../../store/accountStore'
 import { useCategoryStore } from '../../store/categoryStore'
 import type { EntryType } from '../../store/entryStore'
 import { useTransactionStore } from '../../store/transactionStore'
+import type { SaveResult } from '../../store/transactionStore'
 import type { Category, TransactionWithCategory } from '../../types'
 import { CategorySheet } from '../settings/CategorySheet'
 import { DateSheet } from '../ui/DateSheet'
@@ -24,7 +25,7 @@ interface AddTransactionSheetProps {
   transaction: TransactionWithCategory | null
   onClose: () => void
   /** Called with the date it was saved under (YYYY-MM-DD). */
-  onSaved: (date: string) => void
+  onSaved: (date: string, isBalanceWrong: boolean) => void
 }
 
 // The grid shows two rows. With more categories, the last place opens all of them.
@@ -43,7 +44,10 @@ export function AddTransactionSheet({ transaction, onClose, onSaved }: AddTransa
   const [toAccountId, setToAccountId] = useState<string | null>(null)
   const [date, setDate] = useState(transaction ? transaction.date.slice(0, 10) : today)
   const [initialTime] = useState(() => new Date().toTimeString().slice(0, 5))
-  const [time, setTime] = useState(transaction?.time?.slice(0, 5) ?? initialTime)
+  // null for an old entry that was saved without a time.
+  const [time, setTime] = useState<string | null>(
+    transaction ? (transaction.time?.slice(0, 5) ?? null) : initialTime
+  )
   const [note, setNote] = useState(transaction?.note ?? '')
   const [receiptFile, setReceiptFile] = useState<File | null>(null)
   const [openSheet, setOpenSheet] = useState<OpenSheet>(null)
@@ -66,13 +70,18 @@ export function AddTransactionSheet({ transaction, onClose, onSaved }: AddTransa
   const uploadReceipt = useTransactionStore((s) => s.uploadReceipt)
   const accounts = useAccountStore((s) => s.accounts)
   const fetchAccounts = useAccountStore((s) => s.fetchAccounts)
+  const didCategoriesFail = useCategoryStore((s) => s.loadError && s.categories.length === 0)
+  const didAccountsFail = useAccountStore((s) => s.loadError && s.accounts.length === 0)
 
-  useEffect(() => {
-    fetchCategories().then(() =>
-      setUsageCounts((counts) => counts ?? useCategoryStore.getState().usageCounts)
-    )
+  const loadChoices = useCallback(() => {
+    fetchCategories().then(() => {
+      const store = useCategoryStore.getState()
+      if (!store.loadError) setUsageCounts((counts) => counts ?? store.usageCounts)
+    })
     fetchAccounts()
   }, [fetchCategories, fetchAccounts])
+
+  useEffect(loadChoices, [loadChoices])
 
   useEffect(() => {
     if (!accountId && accounts.length > 0) setAccountId(accounts[0].id)
@@ -106,10 +115,14 @@ export function AddTransactionSheet({ transaction, onClose, onSaved }: AddTransa
       categoryId !== transaction.category_id ||
       accountId !== transaction.account_id ||
       date !== transaction.date.slice(0, 10) ||
-      time !== (transaction.time?.slice(0, 5) ?? initialTime) ||
+      time !== (transaction.time?.slice(0, 5) ?? null) ||
       note !== (transaction.note ?? '') ||
       receiptFile !== null
-    : amount > 0 || note !== '' || receiptFile !== null
+    : amount > 0 ||
+      note !== '' ||
+      receiptFile !== null ||
+      categoryId !== null ||
+      date !== today
 
   function handleTypeChange(nextType: EntryType) {
     if (nextType === type) return
@@ -124,10 +137,21 @@ export function AddTransactionSheet({ transaction, onClose, onSaved }: AddTransa
     field?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
+  const loadFailed = tr(
+    'ক্যাটাগরি বা অ্যাকাউন্ট আনা যায়নি। আবার চেষ্টা করুন।',
+    "Couldn't load your categories or accounts. Try again."
+  )
+
   async function handleSave() {
     setError(null)
     if (amount <= 0) {
       showMissing(tr('কত টাকা, সেটা লিখুন', 'Enter an amount'), amountRef.current)
+      return
+    }
+
+    if (didAccountsFail) {
+      setError(loadFailed)
+      loadChoices()
       return
     }
 
@@ -144,7 +168,7 @@ export function AddTransactionSheet({ transaction, onClose, onSaved }: AddTransa
         date,
         time,
       })
-      finish(result.error)
+      finish(result)
       return
     }
 
@@ -191,16 +215,16 @@ export function AddTransactionSheet({ transaction, onClose, onSaved }: AddTransa
     const result = transaction
       ? await updateTransaction(transaction.id, input)
       : await addTransaction(input)
-    finish(result.error)
+    finish(result)
   }
 
-  function finish(saveError: string | null) {
+  function finish({ error: saveError, isBalanceWrong }: SaveResult) {
     setIsSaving(false)
     if (saveError) {
       setError(errorText(saveError))
       return
     }
-    onSaved(date)
+    onSaved(date, isBalanceWrong ?? false)
     onClose()
   }
 
@@ -210,12 +234,13 @@ export function AddTransactionSheet({ transaction, onClose, onSaved }: AddTransa
     { value: 'transfer', label: tr('ট্রান্সফার', 'Transfer') },
   ]
 
-  const [hours, minutes] = time.split(':')
   // An older date leaves no room for the time. The sheet shows both.
   const isRelative = formatDay(date) !== formatDate(date)
-  const dateText = isRelative
-    ? `${formatDay(date)}, ${localDigits(`${Number(hours) % 12 || 12}:${minutes}`)}`
-    : formatDay(date)
+  const [hours, minutes] = (time ?? '').split(':')
+  const dateText =
+    isRelative && time
+      ? `${formatDay(date)}, ${localDigits(`${Number(hours) % 12 || 12}:${minutes}`)}`
+      : formatDay(date)
   const accountOptions = accounts.map((a) => ({
     value: a.id,
     label: displayName(a.name),
@@ -300,6 +325,18 @@ export function AddTransactionSheet({ transaction, onClose, onSaved }: AddTransa
           <>
             <div ref={categoryRef} className="flex shrink-0 scroll-mt-2 flex-col gap-2">
               <span className={LABEL}>{tr('ক্যাটাগরি', 'Category')}</span>
+              {!usageCounts &&
+                (didCategoriesFail ? (
+                  <button
+                    type="button"
+                    onClick={loadChoices}
+                    className="min-h-[44px] rounded-[15px] bg-tint px-3.5 py-3 text-sm font-medium text-accent"
+                  >
+                    {tr('ক্যাটাগরি আনা যায়নি। আবার আনুন', "Couldn't load categories. Try again")}
+                  </button>
+                ) : (
+                  <div className="h-[150px] animate-pulse rounded-[15px] bg-segment" />
+                ))}
               <CategoryGrid categories={gridCategories} value={categoryId} onSelect={chooseCategory}>
                 {usageCounts && (
                   <button
@@ -348,7 +385,11 @@ export function AddTransactionSheet({ transaction, onClose, onSaved }: AddTransa
               accept="image/*"
               capture="environment"
               className="hidden"
-              onChange={(e) => setReceiptFile(e.target.files?.[0] ?? null)}
+              onChange={(e) => {
+                setReceiptFile(e.target.files?.[0] ?? null)
+                // So choosing the same picture again after a failed upload counts.
+                e.target.value = ''
+              }}
             />
             <button
               type="button"
@@ -398,11 +439,11 @@ export function AddTransactionSheet({ transaction, onClose, onSaved }: AddTransa
         <DateSheet
           title={tr('তারিখ ও সময়', 'Date and time')}
           date={date}
-          time={time}
+          time={time ?? ''}
           max={today}
           onApply={(nextDate, nextTime) => {
             setDate(nextDate)
-            setTime(nextTime)
+            setTime(nextTime || null)
           }}
           onClose={() => setOpenSheet(null)}
         />

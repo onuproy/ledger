@@ -6,6 +6,7 @@ import { SetBudgetSheet } from '../../components/budget/SetBudgetSheet'
 import { SectionTitle, TabHeader } from '../../components/layout/Header'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { EmptyState } from '../../components/ui/EmptyState'
+import { FitAmount } from '../../components/ui/FitAmount'
 import { IconTile } from '../../components/ui/IconTile'
 import { LoadError } from '../../components/ui/LoadError'
 import { ProgressBar } from '../../components/ui/ProgressBar'
@@ -114,6 +115,7 @@ export function Budget() {
   const remaining = totalBudgeted - totalSpent
   const daysLeft = daysLeftInMonth(month, year)
   const isThisYear = year === now.getFullYear()
+  const isFuture = new Date(year, month - 1, 1) > now
 
   return (
     <>
@@ -156,22 +158,22 @@ export function Budget() {
             {withBudget.length > 0 ? (
               <>
                 <section className="panel flex flex-col gap-2.5 p-4">
-                  <div className="flex items-end justify-between gap-3">
+                  <div className="grid grid-cols-[3fr_2fr] items-end gap-3">
                     <div className="min-w-0">
                       <h2 className="text-[13px] text-textsecondary">
-                        {tr('এই মাসে খরচ', 'Spent this month')}
+                        {tr('বাজেটের ক্যাটাগরিতে খরচ', 'Spent in budgeted categories')}
                       </h2>
-                      <p className="text-[27px] font-bold leading-tight [overflow-wrap:anywhere]">
-                        {formatCurrency(totalSpent)}
-                      </p>
+                      <FitAmount value={formatCurrency(totalSpent)} size={27} className="font-bold" />
                     </div>
                     <div className="min-w-0 text-right">
                       <p className="text-[13px] text-textsecondary">
                         {tr('মোট বাজেট', 'Total budget')}
                       </p>
-                      <p className="text-[17px] font-semibold [overflow-wrap:anywhere]">
-                        {formatCurrency(totalBudgeted)}
-                      </p>
+                      <FitAmount
+                        value={formatCurrency(totalBudgeted)}
+                        size={17}
+                        className="font-semibold"
+                      />
                     </div>
                   </div>
                   <ProgressBar
@@ -211,11 +213,21 @@ export function Budget() {
               withoutBudget.length > 0 && (
                 <EmptyState
                   icon={Target}
-                  title={tr('এই মাসে কোনো বাজেট নেই', 'No budgets this month')}
-                  message={tr(
-                    'নিচ থেকে একটা ক্যাটাগরি বেছে ঠিক করুন, কত টাকার মধ্যে রাখবেন।',
-                    'Choose a category below and set how much you want to spend.'
+                  title={tr(
+                    `${monthName(month - 1)} মাসে কোনো বাজেট নেই`,
+                    `No budgets for ${monthName(month - 1)}`
                   )}
+                  message={
+                    isFuture
+                      ? tr(
+                          'প্রতি মাসে চালু রাখা বাজেটগুলো মাস শুরু হলে নিজে থেকে বসবে।',
+                          'Budgets that repeat every month are added when the month starts.'
+                        )
+                      : tr(
+                          'নিচ থেকে একটা ক্যাটাগরি বেছে ঠিক করুন, কত টাকার মধ্যে রাখবেন।',
+                          'Choose a category below and set how much you want to spend.'
+                        )
+                  }
                 />
               )
             )}
@@ -348,8 +360,8 @@ function BudgetRowCard({ item: { category, spent }, budget, onEdit }: BudgetRowC
     <div className="panel flex items-center gap-3 py-3 pl-3.5 pr-1.5">
       <IconTile icon={category.icon} color={category.color} />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <div className="flex items-baseline justify-between gap-2">
-          <h3 className="min-w-0 truncate text-[15px] font-medium">{name}</h3>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+          <h3 className="min-w-0 break-words text-[15px] font-medium">{name}</h3>
           <span
             className={`shrink-0 text-[13.5px] font-semibold ${
               isOver ? 'text-expense' : isNear ? 'text-warn' : ''
@@ -364,11 +376,11 @@ function BudgetRowCard({ item: { category, spent }, budget, onEdit }: BudgetRowC
           className={isOver ? 'bg-expense-bar' : isNear ? 'bg-warn-bar' : 'bg-bar'}
         />
         <p className="flex items-center gap-1 text-[12.5px] text-textsecondary">
-          <span className="min-w-0 truncate">
+          <span className="min-w-0">
             {budget.period === 'weekly'
               ? tr(
-                  `সাপ্তাহিক ${amount} · এই মাসে ${formatCurrency(spent)}`,
-                  `${amount} a week · ${formatCurrency(spent)} this month`
+                  `সাপ্তাহিক ${amount} · মাসে খরচ ${formatCurrency(spent)}`,
+                  `${amount} a week · ${formatCurrency(spent)} in the month`
                 )
               : tr(
                   `${amount}-এর মধ্যে ${formatCurrency(spent)}`,

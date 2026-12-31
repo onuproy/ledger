@@ -52,7 +52,7 @@ export function MonthSheet({ month, year, onSelect, onClose }: MonthSheetProps) 
               }}
               aria-pressed={isSelected}
               className={`min-h-[48px] rounded-[14px] text-sm ${
-                isSelected ? 'bg-accent font-semibold text-white' : 'bg-segment'
+                isSelected ? 'bg-accent font-semibold text-white' : 'bg-surface'
               }`}
             >
               {monthName(i)}

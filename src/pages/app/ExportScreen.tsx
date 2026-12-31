@@ -15,6 +15,7 @@ import { displayName, tr } from '../../lib/i18n'
 import { isTransfer } from '../../lib/transactionGroups'
 import { useAccountStore } from '../../store/accountStore'
 import { useAuthStore } from '../../store/authStore'
+import { useEntryStore } from '../../store/entryStore'
 import { useProfileStore } from '../../store/profileStore'
 import { useTransactionStore, calculateIncome, calculateExpense } from '../../store/transactionStore'
 import type { DateRange, ExportPeriod, TransactionTypeFilter, TransactionWithCategory } from '../../types'
@@ -40,6 +41,7 @@ export function ExportScreen() {
   const fetchAccounts = useAccountStore((s) => s.fetchAccounts)
   const currency = useProfileStore((s) => s.currency)
 
+  const version = useEntryStore((s) => s.version)
   const isAuthLoading = useAuthStore((s) => s.isLoading)
   const userId = useAuthStore((s) => s.user?.id)
 
@@ -79,6 +81,7 @@ export function ExportScreen() {
     type,
     accountId,
     retryCount,
+    version,
     fetchExportTransactions,
   ])
 
@@ -200,6 +203,7 @@ export function ExportScreen() {
                 ]}
                 value={type}
                 onChange={setType}
+                onCard
               />
             </div>
             <PickButton

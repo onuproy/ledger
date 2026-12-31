@@ -11,13 +11,25 @@ import { Toast, type ToastType } from '../ui/Toast'
 import { AddTransactionSheet } from './AddTransactionSheet'
 import { TransactionDetailModal } from './TransactionDetailModal'
 
+function balanceWarning(): string {
+  return tr(
+    'সেভ হয়েছে, কিন্তু অ্যাকাউন্টের টাকা বদলানো যায়নি। আরও → অ্যাকাউন্ট থেকে মিলিয়ে নিন।',
+    "Saved, but the account's money couldn't be updated. Check it in More → Accounts."
+  )
+}
+
 /** The add form, details and delete question, which any page opens through useEntryStore. */
 export function EntryHost() {
   const { form, detail, deleting, openForm, closeForm, closeDetail, askDelete, markChanged } =
     useEntryStore()
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
 
-  function handleSaved(date: string) {
+  function handleSaved(date: string, isBalanceWrong: boolean) {
+    markChanged()
+    if (isBalanceWrong) {
+      setToast({ message: balanceWarning(), type: 'error' })
+      return
+    }
     const isToday = date === toDateOnly(new Date())
     const on = formatDate(date)
     setToast({
@@ -28,7 +40,6 @@ export function EntryHost() {
           : tr(`${on} তারিখে যোগ হয়েছে`, `Added on ${on}`),
       type: 'success',
     })
-    markChanged()
   }
 
   return (
@@ -122,6 +133,10 @@ function DeleteTransactionDialog({ transaction, onDone }: DeleteTransactionDialo
         ),
         'error'
       )
+      return
+    }
+    if (result.isBalanceWrong || partnerResult?.isBalanceWrong) {
+      onDone(balanceWarning(), 'error')
       return
     }
     onDone(

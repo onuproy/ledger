@@ -128,8 +128,8 @@ export function SetBudgetSheet({
       {item && (
         <p className="-mt-2 shrink-0 text-[13px] text-textsecondary">
           {tr(
-            `এই মাসে ${displayName(item.category.name)} খরচ ${formatCurrency(item.spent)}`,
-            `${displayName(item.category.name)} this month: ${formatCurrency(item.spent)}`
+            `${displayName(item.category.name)}: এ পর্যন্ত খরচ ${formatCurrency(item.spent)}`,
+            `${displayName(item.category.name)}: ${formatCurrency(item.spent)} spent so far`
           )}
         </p>
       )}

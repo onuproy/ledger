@@ -6,6 +6,7 @@ import { Header } from '../../components/layout/Header'
 import { ConfettiCelebration } from '../../components/ui/ConfettiCelebration'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { EmptyState } from '../../components/ui/EmptyState'
+import { FitAmount } from '../../components/ui/FitAmount'
 import { IconTile } from '../../components/ui/IconTile'
 import { AddRowButton } from '../../components/ui/ListRow'
 import { LoadError } from '../../components/ui/LoadError'
@@ -81,9 +82,11 @@ export function Goals() {
             {goals.length > 0 ? (
               <section className="rounded-[22px] bg-hero px-4 py-3.5 text-white">
                 <h2 className="text-[13px] text-[#c3cbf0]">{tr('মোট জমেছে', 'Saved in total')}</h2>
-                <p className="text-[27px] font-bold leading-tight [overflow-wrap:anywhere]">
-                  {formatCurrency(goals.reduce((sum, g) => sum + g.current_amount, 0))}
-                </p>
+                <FitAmount
+                  value={formatCurrency(goals.reduce((sum, g) => sum + g.current_amount, 0))}
+                  size={27}
+                  className="font-bold"
+                />
                 <p className="text-[13px] text-[#c3cbf0]">
                   {tr(
                     `${localDigits(goals.length)}টি লক্ষ্য`,

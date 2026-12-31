@@ -25,7 +25,7 @@ export function AccountSheet({ account, onClose, onSaved, onDelete }: AccountShe
   const initial = {
     name: account?.name ?? '',
     type: (account?.type as AccountType) ?? 'cash',
-    balance: account ? String(account.balance) : '',
+    balance: account ? String(Math.round(account.balance * 100) / 100) : '',
     color: account?.color ?? SWATCH_COLORS[0],
     icon: account?.icon ?? ACCOUNT_ICON_OPTIONS[0],
     isDefault: account?.is_default ?? false,

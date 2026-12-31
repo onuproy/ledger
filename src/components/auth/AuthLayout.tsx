@@ -31,7 +31,7 @@ export function AuthLink({ to, children }: { to: string; children: ReactNode }) 
   return (
     <Link
       to={to}
-      className="inline-flex min-h-[44px] items-center px-1.5 text-sm font-semibold text-accent"
+      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1.5 text-sm font-semibold text-accent"
     >
       {children}
     </Link>

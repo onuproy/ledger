@@ -5,6 +5,7 @@ import { KeyRound, Lock } from 'lucide-react'
 import { AuthError, AuthLayout, AuthLink } from '../../components/auth/AuthLayout'
 import { PasswordField } from '../../components/ui/Field'
 import { PRIMARY_BUTTON } from '../../components/ui/styles'
+import { checkAuthForm } from '../../lib/authForm'
 import { errorText, tr } from '../../lib/i18n'
 import { supabase } from '../../lib/supabase'
 import { useAuthStore } from '../../store/authStore'
@@ -22,6 +23,11 @@ export function ResetPasswordScreen() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
+    const problem = checkAuthForm({ password, isNewPassword: true })
+    if (problem) {
+      setError(problem)
+      return
+    }
     if (password !== confirmPassword) {
       setError(tr('দুইটা পাসওয়ার্ড এক হয়নি', "The passwords don't match"))
       return
@@ -60,7 +66,7 @@ export function ResetPasswordScreen() {
       title={tr('নতুন পাসওয়ার্ড দিন', 'Set a new password')}
       subtitle={tr('এরপর এই পাসওয়ার্ড দিয়েই ঢুকবেন', "You'll use it to sign in from now on")}
     >
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+      <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-4">
         <PasswordField
           label={tr('নতুন পাসওয়ার্ড', 'New password')}
           icon={Lock}

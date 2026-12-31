@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { Search, SearchX } from 'lucide-react'
 import { Header } from '../../components/layout/Header'
 import { TransactionItem } from '../../components/transactions/TransactionItem'
@@ -20,6 +21,7 @@ const PAGE_SIZE = 50
 
 /** Looks through every transaction, whatever its date. */
 export function SearchScreen() {
+  const backState = useLocation().state
   const [query, setQuery] = useState('')
   const [type, setType] = useState<TransactionTypeFilter>('all')
   const [all, setAll] = useState<TransactionWithCategory[] | null>(null)
@@ -67,7 +69,7 @@ export function SearchScreen() {
 
   return (
     <>
-      <Header title={tr('খুঁজুন', 'Search')} backTo="/transactions" />
+      <Header title={tr('খুঁজুন', 'Search')} backTo="/transactions" backState={backState} />
       <div className="flex flex-col gap-3.5 px-4 pt-1.5">
         <Field
           label={tr('নোট, ক্যাটাগরি বা টাকার অঙ্ক', 'Note, category or amount')}

@@ -33,7 +33,8 @@ export function formatCurrency(amount: number, currency?: string): string {
 
 /** With a minus sign when it is below zero. */
 export function formatSigned(amount: number, currency?: string): string {
-  return `${amount < 0 ? '−' : ''}${formatCurrency(amount, currency)}`
+  // Sums of decimals can end just below zero, which is shown as 0.
+  return `${Math.round(amount * 100) < 0 ? '−' : ''}${formatCurrency(amount, currency)}`
 }
 
 /** For narrow places, e.g. ৳১২.৩ হা or ৳1.2L. */
@@ -48,7 +49,7 @@ export function formatCompact(amount: number): string {
           ? [1e3, tr(' হা', 'K')]
           : [1, '']
   const digits = String(Math.round((value / size) * (size === 1 ? 1 : 10)) / (size === 1 ? 1 : 10))
-  return `${amount < 0 ? '−' : ''}${currencySymbol()}${localDigits(digits)}${unit}`
+  return `${amount < 0 && digits !== '0' ? '−' : ''}${currencySymbol()}${localDigits(digits)}${unit}`
 }
 
 export function formatPercent(part: number, whole: number): string {

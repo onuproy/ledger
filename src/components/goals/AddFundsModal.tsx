@@ -108,7 +108,7 @@ export function AddFundsModal({ goal, onClose, onAdded }: AddFundsModalProps) {
               onClick={() => setAmountStr(String(amount))}
               aria-pressed={isSelected}
               className={`h-11 min-w-0 flex-1 rounded-[14px] text-sm ${
-                isSelected ? 'bg-tint font-semibold text-accent' : 'bg-segment text-textsecondary'
+                isSelected ? 'bg-tint font-semibold text-accent' : 'bg-surface text-textsecondary'
               }`}
             >
               {formatCurrency(amount)}

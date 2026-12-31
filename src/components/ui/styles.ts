@@ -14,8 +14,3 @@ export const DELETE_BUTTON =
 export const ICON_BUTTON = 'flex h-11 w-11 shrink-0 items-center justify-center'
 
 export const LABEL = 'text-[13px] text-textsecondary'
-
-/** Shrinks an amount that would not fit on one line. `room` is the CSS width it has. */
-export function fitAmount(value: string, maxSize: number, room: string) {
-  return { fontSize: `clamp(11px, calc((${room}) / ${value.length * 0.58}), ${maxSize}px)` }
-}

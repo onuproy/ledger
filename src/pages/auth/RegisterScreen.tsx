@@ -6,6 +6,7 @@ import { AuthError, AuthLayout, AuthLink } from '../../components/auth/AuthLayou
 import { GoogleLogin } from '../../components/auth/GoogleLogin'
 import { Field, PasswordField } from '../../components/ui/Field'
 import { PRIMARY_BUTTON } from '../../components/ui/styles'
+import { checkAuthForm } from '../../lib/authForm'
 import { errorText, tr } from '../../lib/i18n'
 import { supabase } from '../../lib/supabase'
 
@@ -21,6 +22,11 @@ export function RegisterScreen() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
+    const problem = checkAuthForm({ name: fullName, email, password, isNewPassword: true })
+    if (problem) {
+      setError(problem)
+      return
+    }
     if (password !== confirmPassword) {
       setError(tr('দুইটা পাসওয়ার্ড এক হয়নি', "The passwords don't match"))
       return
@@ -36,6 +42,8 @@ export function RegisterScreen() {
     setIsSubmitting(false)
 
     if (signUpError) setError(errorText(signUpError.message))
+    // For an email that has an account the server gives no error, only an empty list.
+    else if (data.user?.identities?.length === 0) setError(errorText('User already registered'))
     else if (data.session) navigate('/dashboard')
     else setIsAwaitingEmail(true)
   }
@@ -69,12 +77,11 @@ export function RegisterScreen() {
         </>
       }
     >
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+      <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-4">
         <Field
           label={tr('নাম', 'Name')}
           icon={User}
           autoComplete="name"
-          required
           value={fullName}
           onChange={(e) => setFullName(e.target.value)}
           placeholder={tr('আপনার নাম', 'Your name')}
@@ -84,7 +91,6 @@ export function RegisterScreen() {
           icon={Mail}
           type="email"
           autoComplete="email"
-          required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder={tr('আপনার ইমেইল', 'Your email')}

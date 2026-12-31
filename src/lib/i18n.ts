@@ -44,6 +44,11 @@ const BUILT_IN_NAMES: Record<string, string> = {
   Bank: 'ব্যাংক',
 }
 
+/** The Bengali name of a category or account that the app made, if it is one. */
+export function builtInBengaliName(name: string): string | undefined {
+  return BUILT_IN_NAMES[name]
+}
+
 /** A category's or account's name as shown. Names the user made up stay as they are. */
 export function displayName(name: string | null | undefined): string {
   if (!name) return tr('ক্যাটাগরি নেই', 'Uncategorized')
@@ -72,13 +77,20 @@ const ERRORS: Record<string, string> = {
     'সাইন আউট হয়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।',
 }
 
+function bengaliError(message: string): string {
+  if (/rate limit|security purposes/i.test(message)) return 'একটু পরে আবার চেষ্টা করুন'
+  if (/password should|weak password/i.test(message)) return 'আরও শক্ত একটা পাসওয়ার্ড দিন'
+  if (/email.*invalid|validate email/i.test(message)) return 'ইমেইলটা ঠিক করে লিখুন'
+  return 'কাজটা হয়নি। আবার চেষ্টা করুন।'
+}
+
 /** An error from the server or a store, in words the user can act on. */
 export function errorText(message: string): string {
-  return tr(
-    ERRORS[message] ??
-      (/rate limit|security purposes/i.test(message)
-        ? 'একটু পরে আবার চেষ্টা করুন'
-        : 'কাজটা হয়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।'),
-    message
-  )
+  if (/failed to fetch|load failed|networkerror/i.test(message)) {
+    return tr(
+      'ইন্টারনেট নেই। দেখে আবার চেষ্টা করুন।',
+      "You're offline. Check your internet and try again."
+    )
+  }
+  return tr(ERRORS[message] ?? bengaliError(message), message)
 }
