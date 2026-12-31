@@ -13,7 +13,7 @@ import { ListCard } from '../../components/ui/ListRow'
 import { LoadError } from '../../components/ui/LoadError'
 import { PeriodChips } from '../../components/ui/PeriodChips'
 import { ProgressBar } from '../../components/ui/ProgressBar'
-import { ICON_BUTTON, PRIMARY_BUTTON } from '../../components/ui/styles'
+import { PRIMARY_BUTTON } from '../../components/ui/styles'
 import {
   currencySymbol,
   formatCurrency,
@@ -56,7 +56,7 @@ function periodPrefix(period: TransactionPeriod): string {
 
 export function Dashboard() {
   const navigate = useNavigate()
-  const [period, setPeriod] = useState<TransactionPeriod>('month')
+  const [period, setPeriod] = useState<TransactionPeriod>('today')
   const [customRange, setCustomRange] = useState<DateRange | null>(null)
   const [showCustomModal, setShowCustomModal] = useState(false)
   const [loadedKey, setLoadedKey] = useState<string | null>(null)
@@ -128,7 +128,7 @@ export function Dashboard() {
       {isAuthLoading || loadedKey === null ? (
         <div className="flex animate-pulse flex-col gap-4 px-4 pt-1">
           <div className="h-[164px] rounded-[22px] bg-card" />
-          <div className="h-11 rounded-[14px] bg-card" />
+          <div className="h-9 rounded-xl bg-card" />
           <div className="h-60 rounded-[20px] bg-card" />
           <div className="h-52 rounded-[20px] bg-card" />
         </div>
@@ -156,11 +156,15 @@ export function Dashboard() {
                 onClick={() => setShowCustomModal(true)}
                 aria-pressed={period === 'custom'}
                 aria-label={tr('তারিখ বাছুন', 'Choose dates')}
-                className={`${ICON_BUTTON} rounded-[14px] ${
-                  period === 'custom' ? 'bg-accent text-white' : 'bg-card text-textsecondary'
-                }`}
+                className="-my-1 flex h-11 w-11 shrink-0 items-center"
               >
-                <CalendarDays size={20} strokeWidth={1.8} />
+                <span
+                  className={`flex h-9 w-full items-center justify-center rounded-xl ${
+                    period === 'custom' ? 'bg-accent text-white' : 'bg-card text-textsecondary'
+                  }`}
+                >
+                  <CalendarDays size={18} strokeWidth={1.8} />
+                </span>
               </button>
             </div>
             {period === 'custom' && customRange && (
