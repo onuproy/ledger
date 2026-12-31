@@ -3,15 +3,16 @@ import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/fetchAllRows'
 import { isTransfer } from '../lib/transactionGroups'
 import { builtInBengaliName } from '../lib/i18n'
-import { getRangeForPeriod, getRangeForExportPeriod } from '../lib/helpers'
+import { getRangeForExportPeriod } from '../lib/helpers'
+import { getPeriodWindow } from '../lib/transactionPeriods'
 import type { ParsedCsvRow } from '../lib/csv'
 import { useAuthStore } from './authStore'
 import type {
-  DashboardPeriod,
   DateRange,
   ExportFilters,
   Transaction,
   TransactionInput,
+  TransactionPeriod,
   TransactionWithCategory,
   TransferInput,
 } from '../types'
@@ -32,10 +33,10 @@ interface TransactionState {
   transactions: TransactionWithCategory[]
   income: number
   expense: number
-  period: DashboardPeriod
+  period: TransactionPeriod
   isLoading: boolean
   dashboardError: boolean
-  fetchDashboardData: (period: DashboardPeriod, customRange?: DateRange) => Promise<void>
+  fetchDashboardData: (period: TransactionPeriod, customRange?: DateRange) => Promise<void>
 
   // All-time net balance (income - expense across every transaction ever),
   // independent of the dashboard period filter
@@ -167,10 +168,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
 
     set({ isLoading: true, period })
 
-    const periodRange =
-      period === 'custom' && customRange
-        ? customRange
-        : getRangeForPeriod(period === 'custom' ? 'month' : period)
+    const periodRange = getPeriodWindow(period, 0, customRange ?? null)
 
     const fetched = await fetchAllRows<TransactionWithCategory>((from, to) =>
       supabase

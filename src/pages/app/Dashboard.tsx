@@ -22,41 +22,41 @@ import {
 } from '../../lib/formatters'
 import { displayName, localDigits, tr } from '../../lib/i18n'
 import { groupByCategoryKey, isTransfer } from '../../lib/transactionGroups'
+import { getTransactionPeriods } from '../../lib/transactionPeriods'
 import { useAuthStore } from '../../store/authStore'
 import { useBudgetStore } from '../../store/budgetStore'
 import { useEntryStore } from '../../store/entryStore'
 import { useProfileStore } from '../../store/profileStore'
 import { useTransactionStore } from '../../store/transactionStore'
 import { useUiStore } from '../../store/uiStore'
-import type { DashboardPeriod, DateRange } from '../../types'
+import type { DateRange, TransactionPeriod } from '../../types'
 
 const TOP_CATEGORIES = 4
 const RECENT_COUNT = 5
 
-function periodOptions(): { value: DashboardPeriod; label: string }[] {
-  return [
-    { value: 'today', label: tr('আজ', 'Today') },
-    { value: '7d', label: tr('৭ দিন', '7 days') },
-    { value: 'month', label: tr('মাস', 'Month') },
-    { value: 'year', label: tr('বছর', 'Year') },
-  ]
-}
-
 /** The words before "income" and "expense" on the card, so it is clear which days they cover. */
-function periodPrefix(period: DashboardPeriod): string {
-  const prefixes: Record<DashboardPeriod, string> = {
-    today: tr('আজকের', "Today's"),
-    '7d': tr('৭ দিনের', '7-day'),
-    month: tr('এ মাসের', 'This month:'),
-    year: tr('এ বছরের', 'This year:'),
-    custom: tr('বাছা দিনের', 'Chosen days:'),
+function periodPrefix(period: TransactionPeriod): string {
+  switch (period) {
+    case 'today':
+      return tr('আজকের', "Today's")
+    case 'yesterday':
+      return tr('গতকালের', "Yesterday's")
+    case 'month':
+      return tr('এ মাসের', 'This month:')
+    case 'year':
+      return tr('এ বছরের', 'This year:')
+    case 'custom':
+      return tr('বাছা দিনের', 'Chosen days:')
+    default: {
+      const days = parseInt(period, 10)
+      return tr(`${localDigits(days)} দিনের`, `${days}-day`)
+    }
   }
-  return prefixes[period]
 }
 
 export function Dashboard() {
   const navigate = useNavigate()
-  const [period, setPeriod] = useState<DashboardPeriod>('month')
+  const [period, setPeriod] = useState<TransactionPeriod>('month')
   const [customRange, setCustomRange] = useState<DateRange | null>(null)
   const [showCustomModal, setShowCustomModal] = useState(false)
   const [loadedKey, setLoadedKey] = useState<string | null>(null)
@@ -145,7 +145,12 @@ export function Dashboard() {
 
           <div>
             <div className="flex gap-[7px]">
-              <PeriodChips options={periodOptions()} value={period} onSelect={setPeriod} />
+              <PeriodChips
+                options={getTransactionPeriods()}
+                value={period}
+                onSelect={setPeriod}
+                hasButtonAfter
+              />
               <button
                 type="button"
                 onClick={() => setShowCustomModal(true)}

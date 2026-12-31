@@ -79,8 +79,6 @@ export interface DateFilter {
   label: string
 }
 
-export type DashboardPeriod = 'today' | '7d' | 'month' | 'year' | 'custom'
-
 export interface DateRange {
   start: string
   end: string

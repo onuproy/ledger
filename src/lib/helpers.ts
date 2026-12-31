@@ -21,29 +21,6 @@ export function getMonthRange(month: number, year: number): DateRange {
   }
 }
 
-export function getRangeForPeriod(period: 'today' | '7d' | 'month' | 'year'): DateRange {
-  const now = new Date()
-  const end = toDateOnly(now)
-
-  if (period === 'today') {
-    return { start: end, end }
-  }
-
-  if (period === '7d') {
-    const start = new Date(now)
-    start.setDate(start.getDate() - 6)
-    return { start: toDateOnly(start), end }
-  }
-
-  if (period === 'month') {
-    const start = new Date(now.getFullYear(), now.getMonth(), 1)
-    return { start: toDateOnly(start), end }
-  }
-
-  const start = new Date(now.getFullYear(), 0, 1)
-  return { start: toDateOnly(start), end }
-}
-
 export function getRangeForAnalyticsPeriod(period: AnalyticsPeriod): DateRange {
   const now = new Date()
   const end = toDateOnly(now)
