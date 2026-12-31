@@ -4,12 +4,19 @@ interface PeriodChipsProps<T extends string> {
   options: { value: T; label: string }[]
   value: string
   onSelect: (value: T) => void
+  /** Another button follows on the same line, so the row stops before it. */
+  hasButtonAfter?: boolean
 }
 
 const MAX_THAT_FIT = 5
 
 /** One row of choices. With more than fit, the row is moved sideways with a finger. */
-export function PeriodChips<T extends string>({ options, value, onSelect }: PeriodChipsProps<T>) {
+export function PeriodChips<T extends string>({
+  options,
+  value,
+  onSelect,
+  hasButtonAfter = false,
+}: PeriodChipsProps<T>) {
   const isScrollable = options.length > MAX_THAT_FIT
   const rowRef = useRef<HTMLDivElement>(null)
   const isFirstRun = useRef(true)
@@ -31,7 +38,9 @@ export function PeriodChips<T extends string>({ options, value, onSelect }: Peri
       ref={rowRef}
       className={
         isScrollable
-          ? 'relative -mx-4 flex gap-1.5 overflow-x-auto overscroll-x-contain px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
+          ? `relative -ml-4 flex min-w-0 flex-1 gap-1.5 overflow-x-auto overscroll-x-contain pl-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+              hasButtonAfter ? '' : '-mr-4 pr-4'
+            }`
           : 'flex min-w-0 flex-1 gap-[7px]'
       }
     >
