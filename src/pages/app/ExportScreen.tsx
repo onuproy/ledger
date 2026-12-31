@@ -1,43 +1,32 @@
 import { useEffect, useState } from 'react'
-import { FileText, Printer, Share2 } from 'lucide-react'
+import { FileText, Wallet } from 'lucide-react'
 import { Header } from '../../components/layout/Header'
 import { CustomRangeModal } from '../../components/ui/CustomRangeModal'
+import { PickButton } from '../../components/ui/Field'
 import { LoadError } from '../../components/ui/LoadError'
+import { OptionSheet } from '../../components/ui/OptionSheet'
+import { SegmentedControl } from '../../components/ui/SegmentedControl'
+import { LABEL, PRIMARY_BUTTON, SOFT_BUTTON } from '../../components/ui/styles'
 import { Toast, type ToastType } from '../../components/ui/Toast'
-import { useTransactionStore, calculateIncome, calculateExpense } from '../../store/transactionStore'
+import { buildTransactionsCsv, downloadBlob } from '../../lib/csv'
+import { formatCount, formatCurrency, formatDate, formatDateRange, formatSigned } from '../../lib/formatters'
+import { getRangeForExportPeriod } from '../../lib/helpers'
+import { displayName, tr } from '../../lib/i18n'
+import { isTransfer } from '../../lib/transactionGroups'
 import { useAccountStore } from '../../store/accountStore'
 import { useAuthStore } from '../../store/authStore'
+import { useEntryStore } from '../../store/entryStore'
 import { useProfileStore } from '../../store/profileStore'
-import { getRangeForExportPeriod } from '../../lib/helpers'
-import { isTransfer } from '../../lib/transactionGroups'
-import { formatCurrency, formatDate } from '../../lib/formatters'
-import { buildTransactionsCsv, downloadBlob } from '../../lib/csv'
+import { useTransactionStore, calculateIncome, calculateExpense } from '../../store/transactionStore'
 import type { DateRange, ExportPeriod, TransactionTypeFilter, TransactionWithCategory } from '../../types'
 
-const PERIOD_TABS: { value: ExportPeriod; label: string }[] = [
-  { value: 'thisMonth', label: 'This Month' },
-  { value: 'lastMonth', label: 'Last Month' },
-  { value: 'last3Months', label: 'Last 3 Months' },
-  { value: 'allTime', label: 'All Time' },
-  { value: 'custom', label: 'Custom' },
-]
-
-const TYPE_TABS: { value: TransactionTypeFilter; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'income', label: 'Income only' },
-  { value: 'expense', label: 'Expense only' },
-]
-
-function pillClass(active: boolean): string {
-  return `min-h-[44px] shrink-0 rounded-full px-4 text-sm font-medium ${
-    active ? 'bg-accent text-white' : 'bg-card text-textsecondary'
-  }`
-}
+const ALL_ACCOUNTS = 'all'
 
 export function ExportScreen() {
   const [period, setPeriod] = useState<ExportPeriod>('thisMonth')
   const [customRange, setCustomRange] = useState<DateRange | null>(null)
   const [showCustomModal, setShowCustomModal] = useState(false)
+  const [isChoosingAccount, setIsChoosingAccount] = useState(false)
   const [type, setType] = useState<TransactionTypeFilter>('all')
   const [accountId, setAccountId] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -52,6 +41,7 @@ export function ExportScreen() {
   const fetchAccounts = useAccountStore((s) => s.fetchAccounts)
   const currency = useProfileStore((s) => s.currency)
 
+  const version = useEntryStore((s) => s.version)
   const isAuthLoading = useAuthStore((s) => s.isLoading)
   const userId = useAuthStore((s) => s.user?.id)
 
@@ -91,6 +81,7 @@ export function ExportScreen() {
     type,
     accountId,
     retryCount,
+    version,
     fetchExportTransactions,
   ])
 
@@ -110,21 +101,21 @@ export function ExportScreen() {
 
   const range = getRangeForExportPeriod(period, customRange ?? undefined)
   const rangeLabel =
-    period === 'allTime' ? 'All time' : `${formatDate(range.start)} – ${formatDate(range.end)}`
+    period === 'allTime' ? tr('সব সময়ের', 'All time') : formatDateRange(range.start, range.end)
   const counted = previewTransactions.filter((t) => !isTransfer(t))
   const totalIncome = calculateIncome(counted)
   const totalExpense = calculateExpense(counted)
-  const net = totalIncome - totalExpense
+  const nothingToExport = tr('এই সময়ে কোনো লেনদেন নেই', 'No transactions in this period')
   // Until the new choice has loaded, the rows on hand belong to the old one.
   const canExport = !isLoading && !loadFailed
 
   function buildFilename(extension: string): string {
-    return `ledger-export-${range.start}-${range.end}.${extension}`
+    return `takakori-${range.start}-${range.end}.${extension}`
   }
 
   function handleExportCsv() {
     if (previewTransactions.length === 0) {
-      setToast({ message: 'No transactions to export', type: 'error' })
+      setToast({ message: nothingToExport, type: 'error' })
       return
     }
     const csv = buildTransactionsCsv(previewTransactions, currency)
@@ -133,7 +124,7 @@ export function ExportScreen() {
 
   function handleExportPdf() {
     if (previewTransactions.length === 0) {
-      setToast({ message: 'No transactions to export', type: 'error' })
+      setToast({ message: nothingToExport, type: 'error' })
       return
     }
     window.print()
@@ -141,7 +132,7 @@ export function ExportScreen() {
 
   async function handleShare() {
     if (previewTransactions.length === 0) {
-      setToast({ message: 'No transactions to share', type: 'error' })
+      setToast({ message: nothingToExport, type: 'error' })
       return
     }
 
@@ -150,161 +141,171 @@ export function ExportScreen() {
 
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try {
-        await navigator.share({ files: [file], title: 'Ledger Export', text: 'My Ledger transactions export' })
+        await navigator.share({ files: [file], title: tr('টাকাকড়ির হিসাব', 'Takakori export') })
       } catch {
         // user cancelled the share sheet — nothing to do
       }
     } else {
-      setToast({ message: 'Sharing files is not supported on this device', type: 'error' })
+      setToast({ message: tr('এই ফোনে শেয়ার করা যায় না', "This device can't share files"), type: 'error' })
     }
   }
 
   const canShareFiles = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
 
+  const typeLabel = tr('কী কী থাকবে', 'What to include')
+  const account = accounts.find((a) => a.id === accountId)
+  const allAccounts = tr('সব অ্যাকাউন্ট', 'All accounts')
+  const periods: { value: ExportPeriod; label: string }[] = [
+    { value: 'thisMonth', label: tr('এই মাস', 'This month') },
+    { value: 'lastMonth', label: tr('গত মাস', 'Last month') },
+    { value: 'last3Months', label: tr('৩ মাস', '3 months') },
+    { value: 'allTime', label: tr('সব', 'All') },
+    { value: 'custom', label: tr('তারিখ বাছুন', 'Choose dates') },
+  ]
+
   return (
-    <div className="flex flex-col gap-4 px-4 py-4">
-      <div className="flex flex-col gap-4 print:hidden">
-        <Header title="Export Data" backTo="/settings" />
+    <>
+      <div className="print:hidden">
+        <Header title={tr('ডাটা এক্সপোর্ট', 'Export data')} backTo="/settings" />
+        <div className="flex flex-col gap-3.5 px-4 pt-1.5">
+          <section className="panel flex flex-col gap-3.5 p-3.5">
+            <div className="flex flex-col gap-2">
+              <span className={LABEL}>{tr('কোন সময়ের', 'Which dates')}</span>
+              <div className="flex flex-wrap gap-2">
+                {periods.map((option) => {
+                  const isSelected = period === option.value
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      onClick={() => handlePeriodClick(option.value)}
+                      aria-pressed={isSelected}
+                      className={`h-11 rounded-[14px] px-[15px] text-sm ${
+                        isSelected
+                          ? 'bg-tint font-semibold text-accent'
+                          : 'bg-surface text-textsecondary'
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <span className={LABEL}>{typeLabel}</span>
+              <SegmentedControl
+                label={typeLabel}
+                options={[
+                  { value: 'all', label: tr('সব', 'All') },
+                  { value: 'expense', label: tr('খরচ', 'Expense') },
+                  { value: 'income', label: tr('আয়', 'Income') },
+                ]}
+                value={type}
+                onChange={setType}
+                onCard
+              />
+            </div>
+            <PickButton
+              label={tr('অ্যাকাউন্ট', 'Account')}
+              value={account ? displayName(account.name) : allAccounts}
+              icon={Wallet}
+              onClick={() => setIsChoosingAccount(true)}
+            />
+          </section>
 
-        <div>
-          <p className="mb-2 text-sm font-medium text-textsecondary">Date range</p>
-          <div className="flex flex-wrap gap-2">
-            {PERIOD_TABS.map((tab) => (
-              <button
-                key={tab.value}
-                onClick={() => handlePeriodClick(tab.value)}
-                aria-pressed={period === tab.value}
-                className={pillClass(period === tab.value)}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <p className="mb-2 text-sm font-medium text-textsecondary">Type</p>
-          <div className="flex flex-wrap gap-2">
-            {TYPE_TABS.map((tab) => (
-              <button
-                key={tab.value}
-                onClick={() => setType(tab.value)}
-                aria-pressed={type === tab.value}
-                className={pillClass(type === tab.value)}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <p className="mb-2 text-sm font-medium text-textsecondary">Account</p>
-          <select
-            aria-label="Account"
-            value={accountId ?? ''}
-            onChange={(e) => setAccountId(e.target.value || null)}
-            className="min-h-[44px] w-full rounded-lg border border-border bg-card px-3 text-textprimary"
-          >
-            <option value="">All accounts</option>
-            {accounts.map((acc) => (
-              <option key={acc.id} value={acc.id}>
-                {acc.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {loadFailed && !isLoading ? (
-          <LoadError
-            message="Couldn't load your transactions"
-            onRetry={() => setRetryCount((c) => c + 1)}
-          />
-        ) : (
-          <div className="rounded-2xl border border-border bg-card p-4 text-center">
-            <p className="text-sm text-textsecondary">
-              {isLoading ? 'Loading…' : `${previewTransactions.length} transaction${previewTransactions.length === 1 ? '' : 's'} to export`}
+          {loadFailed && !isLoading ? (
+            <LoadError
+              title={tr('লেনদেন আনা যায়নি', "Couldn't load your transactions")}
+              onRetry={() => setRetryCount((c) => c + 1)}
+            />
+          ) : (
+            <p
+              role="status"
+              className="flex items-center gap-2.5 rounded-2xl bg-tint px-3.5 py-[13px] text-sm text-accent"
+            >
+              <FileText size={20} strokeWidth={1.8} className="shrink-0" />
+              <span>
+                <span className="font-semibold">
+                  {isLoading
+                    ? tr('গোনা হচ্ছে…', 'Counting…')
+                    : formatCount(previewTransactions.length)}
+                </span>{' '}
+                · {rangeLabel}
+              </span>
             </p>
-            <p className="mt-1 text-xs text-textsecondary">
-              {rangeLabel}
-            </p>
-          </div>
-        )}
+          )}
 
-        <button
-          onClick={handleExportCsv}
-          disabled={!canExport}
-          className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-accent font-medium text-white hover:bg-accent-hover disabled:opacity-60"
-        >
-          <FileText size={18} />
-          Export as CSV
-        </button>
-
-        <button
-          onClick={handleExportPdf}
-          disabled={!canExport}
-          className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-border font-medium text-textprimary disabled:opacity-60"
-        >
-          <Printer size={18} />
-          Export as PDF
-        </button>
-
-        {canShareFiles && (
           <button
-            onClick={handleShare}
+            type="button"
+            onClick={handleExportCsv}
             disabled={!canExport}
-            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-border font-medium text-textprimary disabled:opacity-60"
+            className={PRIMARY_BUTTON}
           >
-            <Share2 size={18} />
-            Share
+            {tr('Excel (CSV) নামান', 'Download Excel (CSV)')}
           </button>
-        )}
+          <div className="flex gap-2.5">
+            <button
+              type="button"
+              onClick={handleExportPdf}
+              disabled={!canExport}
+              className={SOFT_BUTTON}
+            >
+              {tr('PDF নামান', 'Save as PDF')}
+            </button>
+            {canShareFiles && (
+              <button
+                type="button"
+                onClick={handleShare}
+                disabled={!canExport}
+                className={SOFT_BUTTON}
+              >
+                {tr('শেয়ার করুন', 'Share')}
+              </button>
+            )}
+          </div>
+        </div>
       </div>
 
-      <div className="hidden print:block">
-        <h1 className="text-2xl font-bold text-black">Ledger Financial Report</h1>
-        <p className="text-sm text-gray-700">
-          {rangeLabel}
-        </p>
+      <div className="hidden text-black print:block">
+        <h1 className="text-2xl font-bold">{tr('টাকাকড়ি: লেনদেনের হিসাব', 'Takakori report')}</h1>
+        <p className="text-sm text-gray-700">{rangeLabel}</p>
 
-        <div className="mt-4 flex gap-8">
-          <div>
-            <span className="text-xs text-gray-500">Income</span>
-            <p className="font-semibold text-black">{formatCurrency(totalIncome, currency)}</p>
-          </div>
-          <div>
-            <span className="text-xs text-gray-500">Expense</span>
-            <p className="font-semibold text-black">{formatCurrency(totalExpense, currency)}</p>
-          </div>
-          <div>
-            <span className="text-xs text-gray-500">Net</span>
-            <p className="font-semibold text-black">
-              {net < 0 ? '-' : ''}
-              {formatCurrency(net, currency)}
-            </p>
-          </div>
-        </div>
+        <dl className="mt-4 flex gap-8">
+          {[
+            [tr('আয়', 'Income'), formatCurrency(totalIncome)],
+            [tr('খরচ', 'Expense'), formatCurrency(totalExpense)],
+            [tr('বাকি', 'Left over'), formatSigned(totalIncome - totalExpense)],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <dt className="text-xs text-gray-600">{label}</dt>
+              <dd className="font-semibold">{value}</dd>
+            </div>
+          ))}
+        </dl>
 
-        <table className="mt-6 w-full border-collapse text-sm text-black">
+        <table className="mt-6 w-full border-collapse text-sm">
           <thead>
             <tr className="border-b border-black text-left">
-              <th className="py-1 pr-2">Date</th>
-              <th className="py-1 pr-2">Type</th>
-              <th className="py-1 pr-2">Category</th>
-              <th className="py-1 pr-2">Account</th>
-              <th className="py-1 pr-2">Note</th>
-              <th className="py-1 text-right">Amount</th>
+              <th className="py-1 pr-2">{tr('তারিখ', 'Date')}</th>
+              <th className="py-1 pr-2">{tr('ধরন', 'Type')}</th>
+              <th className="py-1 pr-2">{tr('ক্যাটাগরি', 'Category')}</th>
+              <th className="py-1 pr-2">{tr('অ্যাকাউন্ট', 'Account')}</th>
+              <th className="py-1 pr-2">{tr('নোট', 'Note')}</th>
+              <th className="py-1 text-right">{tr('টাকা', 'Amount')}</th>
             </tr>
           </thead>
           <tbody>
             {previewTransactions.map((t) => (
               <tr key={t.id} className="border-b border-gray-300">
-                <td className="py-1 pr-2">{t.date.slice(0, 10)}</td>
-                <td className="py-1 pr-2 capitalize">{t.type}</td>
-                <td className="py-1 pr-2">{t.category?.name ?? '—'}</td>
-                <td className="py-1 pr-2">{t.account?.name ?? '—'}</td>
+                <td className="py-1 pr-2">{formatDate(t.date, true)}</td>
+                <td className="py-1 pr-2">
+                  {t.type === 'income' ? tr('আয়', 'Income') : tr('খরচ', 'Expense')}
+                </td>
+                <td className="py-1 pr-2">{displayName(t.category?.name)}</td>
+                <td className="py-1 pr-2">{t.account ? displayName(t.account.name) : '—'}</td>
                 <td className="py-1 pr-2">{t.note}</td>
-                <td className="py-1 text-right">{formatCurrency(t.amount, currency)}</td>
+                <td className="py-1 text-right">{formatCurrency(t.amount)}</td>
               </tr>
             ))}
           </tbody>
@@ -318,12 +319,21 @@ export function ExportScreen() {
           onClose={() => setShowCustomModal(false)}
         />
       )}
-
-      {toast && (
-        <div className="print:hidden">
-          <Toast message={toast.message} type={toast.type} onDismiss={() => setToast(null)} />
-        </div>
+      {isChoosingAccount && (
+        <OptionSheet
+          title={tr('অ্যাকাউন্ট বাছুন', 'Choose account')}
+          options={[
+            { value: ALL_ACCOUNTS, label: allAccounts },
+            ...accounts.map((a) => ({ value: a.id, label: displayName(a.name) })),
+          ]}
+          value={accountId ?? ALL_ACCOUNTS}
+          onSelect={(value) => setAccountId(value === ALL_ACCOUNTS ? null : value)}
+          onClose={() => setIsChoosingAccount(false)}
+        />
       )}
-    </div>
+      {toast && (
+        <Toast message={toast.message} type={toast.type} onDismiss={() => setToast(null)} />
+      )}
+    </>
   )
 }

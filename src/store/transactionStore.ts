@@ -2,16 +2,14 @@ import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/fetchAllRows'
 import { isTransfer } from '../lib/transactionGroups'
-import { getRangeForPeriod, getLast7DaysRange, getRangeForExportPeriod } from '../lib/helpers'
-import { formatDayAbbrev } from '../lib/formatters'
+import { builtInBengaliName } from '../lib/i18n'
+import { getRangeForPeriod, getRangeForExportPeriod } from '../lib/helpers'
 import type { ParsedCsvRow } from '../lib/csv'
 import { useAuthStore } from './authStore'
 import type {
-  DailyTotal,
   DashboardPeriod,
   DateRange,
   ExportFilters,
-  IncomeExpensePoint,
   Transaction,
   TransactionInput,
   TransactionWithCategory,
@@ -23,13 +21,17 @@ import type {
 let latestDashboardRequest = 0
 let latestListRequest = 0
 
+export interface SaveResult {
+  error: string | null
+  /** The transaction was saved, but the money in its account could not be updated. */
+  isBalanceWrong?: boolean
+}
+
 interface TransactionState {
   // Dashboard summary data
   transactions: TransactionWithCategory[]
   income: number
   expense: number
-  dailyTotals: DailyTotal[]
-  weeklyIncomeExpense: IncomeExpensePoint[]
   period: DashboardPeriod
   isLoading: boolean
   dashboardError: boolean
@@ -40,6 +42,8 @@ interface TransactionState {
   // null until it has loaded
   allTimeBalance: number | null
   balanceError: boolean
+  /** Whether anything was ever recorded. null until it has loaded. */
+  hasTransactions: boolean | null
   fetchAllTimeBalance: () => Promise<void>
 
   // Transactions screen: every transaction in the chosen date range
@@ -51,13 +55,13 @@ interface TransactionState {
 
   // Mutations
   uploadReceipt: (file: File) => Promise<string | null>
-  addTransaction: (input: TransactionInput) => Promise<{ error: string | null }>
+  addTransaction: (input: TransactionInput) => Promise<SaveResult>
   updateTransaction: (
     id: string,
     input: Partial<TransactionInput>
-  ) => Promise<{ error: string | null }>
-  deleteTransaction: (id: string) => Promise<{ error: string | null }>
-  createTransfer: (input: TransferInput) => Promise<{ error: string | null }>
+  ) => Promise<SaveResult>
+  deleteTransaction: (id: string) => Promise<SaveResult>
+  createTransfer: (input: TransferInput) => Promise<SaveResult>
 
   // Export / Import / Bulk
   fetchExportTransactions: (filters: ExportFilters) => Promise<TransactionWithCategory[] | null>
@@ -77,71 +81,19 @@ export function calculateExpense(transactions: Transaction[]): number {
     .reduce((sum, t) => sum + t.amount, 0)
 }
 
-export function groupByDay(transactions: Transaction[]): DailyTotal[] {
-  const { start } = getLast7DaysRange()
-  const days: DailyTotal[] = []
+/** Returns whether the balance was changed. */
+async function adjustAccountBalance(accountId: string, delta: number): Promise<boolean> {
+  if (delta === 0) return true
 
-  for (let i = 6; i >= 0; i--) {
-    const date = new Date(start)
-    date.setDate(date.getDate() + (6 - i))
-    days.push({ day: formatDayAbbrev(date), total: 0 })
-  }
+  const read = () => supabase.from('accounts').select('balance').eq('id', accountId).single()
+  const { data } = await read().then((first) => (first.data ? first : read()))
+  if (!data) return false
 
-  const startDate = new Date(start)
-
-  for (const t of transactions) {
-    if (t.type !== 'expense') continue
-    const txDate = new Date(t.date)
-    const dayIndex = Math.round(
-      (new Date(t.date.slice(0, 10)).getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24)
-    )
-    if (dayIndex >= 0 && dayIndex < 7 && !Number.isNaN(txDate.getTime())) {
-      days[dayIndex].total += t.amount
-    }
-  }
-
-  return days
-}
-
-/** Buckets this calendar month's income/expense into Week 1, Week 2, etc. */
-export function groupByWeekOfMonth(transactions: Transaction[]): IncomeExpensePoint[] {
-  const now = new Date()
-  const year = now.getFullYear()
-  const month = now.getMonth()
-  const daysInMonth = new Date(year, month + 1, 0).getDate()
-  const numWeeks = Math.ceil(daysInMonth / 7)
-
-  const weeks: IncomeExpensePoint[] = Array.from({ length: numWeeks }, (_, i) => ({
-    label: `Week ${i + 1}`,
-    income: 0,
-    expense: 0,
-  }))
-
-  for (const t of transactions) {
-    const d = new Date(t.date.slice(0, 10))
-    if (d.getFullYear() !== year || d.getMonth() !== month) continue
-
-    const weekIndex = Math.min(Math.floor((d.getDate() - 1) / 7), numWeeks - 1)
-    if (t.type === 'income') weeks[weekIndex].income += t.amount
-    else weeks[weekIndex].expense += t.amount
-  }
-
-  return weeks
-}
-
-async function adjustAccountBalance(accountId: string, delta: number): Promise<void> {
-  const { data } = await supabase
-    .from('accounts')
-    .select('balance')
-    .eq('id', accountId)
-    .single()
-
-  if (!data) return
-
-  await supabase
-    .from('accounts')
-    .update({ balance: data.balance + delta })
-    .eq('id', accountId)
+  // Trying again is safe: it writes the same balance, not another change.
+  const balance = Math.round((data.balance + delta) * 100) / 100
+  const write = () => supabase.from('accounts').update({ balance }).eq('id', accountId)
+  const { error } = await write().then((first) => (first.error ? write() : first))
+  return !error
 }
 
 function balanceDelta(type: Transaction['type'], amount: number): number {
@@ -186,13 +138,12 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
   transactions: [],
   income: 0,
   expense: 0,
-  dailyTotals: groupByDay([]),
-  weeklyIncomeExpense: groupByWeekOfMonth([]),
   period: 'month',
   isLoading: false,
   dashboardError: false,
   allTimeBalance: null,
   balanceError: false,
+  hasTransactions: null,
 
   list: [],
   listRange: null,
@@ -207,8 +158,6 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
         transactions: [],
         income: 0,
         expense: 0,
-        dailyTotals: groupByDay([]),
-        weeklyIncomeExpense: groupByWeekOfMonth([]),
         period,
         isLoading: false,
         dashboardError: false,
@@ -222,19 +171,14 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
       period === 'custom' && customRange
         ? customRange
         : getRangeForPeriod(period === 'custom' ? 'month' : period)
-    const last7 = getLast7DaysRange()
-    const thisMonth = getRangeForPeriod('month')
-    const sortedEnds = [periodRange.end, last7.end, thisMonth.end].sort()
-    const start = [periodRange.start, last7.start, thisMonth.start].sort()[0]
-    const end = sortedEnds[sortedEnds.length - 1]
 
     const fetched = await fetchAllRows<TransactionWithCategory>((from, to) =>
       supabase
         .from('transactions')
-        .select('*, category:categories(*)')
+        .select('*, category:categories(*), account:accounts(*)')
         .eq('user_id', userId)
-        .gte('date', start)
-        .lte('date', end)
+        .gte('date', periodRange.start)
+        .lte('date', periodRange.end)
         .order('date', { ascending: false })
         .order('time', { ascending: false, nullsFirst: false })
         .order('id', { ascending: false })
@@ -248,18 +192,11 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
     }
 
     const counted = fetched.filter((t) => !isTransfer(t))
-    const periodTransactions = fetched.filter(
-      (t) => t.date >= periodRange.start && t.date <= periodRange.end
-    )
-
-    const countedInPeriod = periodTransactions.filter((t) => !isTransfer(t))
 
     set({
-      transactions: periodTransactions,
-      income: calculateIncome(countedInPeriod),
-      expense: calculateExpense(countedInPeriod),
-      dailyTotals: groupByDay(counted),
-      weeklyIncomeExpense: groupByWeekOfMonth(counted),
+      transactions: fetched,
+      income: calculateIncome(counted),
+      expense: calculateExpense(counted),
       isLoading: false,
       dashboardError: false,
     })
@@ -268,7 +205,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
   fetchAllTimeBalance: async () => {
     const userId = useAuthStore.getState().user?.id
     if (!userId) {
-      set({ allTimeBalance: null, balanceError: false })
+      set({ allTimeBalance: null, balanceError: false, hasTransactions: null })
       return
     }
 
@@ -289,7 +226,11 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
     const totalIncome = rows.filter((t) => t.type === 'income').reduce((sum, t) => sum + t.amount, 0)
     const totalExpense = rows.filter((t) => t.type === 'expense').reduce((sum, t) => sum + t.amount, 0)
 
-    set({ allTimeBalance: totalIncome - totalExpense, balanceError: false })
+    set({
+      allTimeBalance: totalIncome - totalExpense,
+      balanceError: false,
+      hasTransactions: rows.length > 0,
+    })
   },
 
   fetchTransactions: async (range) => {
@@ -331,7 +272,9 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
     const userId = useAuthStore.getState().user?.id
     if (!userId) return null
 
-    const path = `${userId}/${Date.now()}-${file.name}`
+    // Storage refuses names with Bengali letters, so only the ending is kept.
+    const ending = /\.[a-z0-9]{1,5}$/i.exec(file.name)?.[0] ?? ''
+    const path = `${userId}/${Date.now()}${ending}`
     const { error } = await supabase.storage.from('receipts').upload(path, file)
     if (error) return null
 
@@ -349,9 +292,11 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
 
     if (error) return { error: error.message }
 
-    await adjustAccountBalance(input.account_id, balanceDelta(input.type, input.amount))
-
-    return { error: null }
+    const isAdjusted = await adjustAccountBalance(
+      input.account_id,
+      balanceDelta(input.type, input.amount)
+    )
+    return { error: null, isBalanceWrong: !isAdjusted }
   },
 
   updateTransaction: async (id, input) => {
@@ -370,13 +315,16 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
     const { error } = await supabase.from('transactions').update(input).eq('id', id)
     if (error) return { error: error.message }
 
-    await adjustAccountBalance(
-      (existing as Transaction).account_id,
-      -balanceDelta((existing as Transaction).type, (existing as Transaction).amount)
-    )
-    await adjustAccountBalance(merged.account_id, balanceDelta(merged.type, merged.amount))
-
-    return { error: null }
+    const before = existing as Transaction
+    const undo = -balanceDelta(before.type, before.amount)
+    const apply = balanceDelta(merged.type, merged.amount)
+    if (before.account_id === merged.account_id) {
+      const isAdjusted = await adjustAccountBalance(merged.account_id, undo + apply)
+      return { error: null, isBalanceWrong: !isAdjusted }
+    }
+    const isUndone = await adjustAccountBalance(before.account_id, undo)
+    const isApplied = await adjustAccountBalance(merged.account_id, apply)
+    return { error: null, isBalanceWrong: !isUndone || !isApplied }
   },
 
   deleteTransaction: async (id) => {
@@ -399,9 +347,10 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
 
     // Nothing comes back when it was already deleted, e.g. by a second tap.
     // The balance was put back then, so it must not change again.
+    let isAdjusted = true
     if (deleted && deleted.length > 0) {
       const tx = existing as Transaction
-      await adjustAccountBalance(tx.account_id, -balanceDelta(tx.type, tx.amount))
+      isAdjusted = await adjustAccountBalance(tx.account_id, -balanceDelta(tx.type, tx.amount))
     }
 
     set((state) => ({
@@ -409,7 +358,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
       list: state.list.filter((t) => t.id !== id),
     }))
 
-    return { error: null }
+    return { error: null, isBalanceWrong: !isAdjusted }
   },
 
   createTransfer: async ({ fromAccountId, toAccountId, amount, date, time }) => {
@@ -429,31 +378,17 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
       return { error: 'Could not set up the Transfer category' }
     }
 
-    const outResult = await get().addTransaction({
-      account_id: fromAccountId,
-      category_id: expenseCategoryId,
-      type: 'expense',
-      amount,
-      note: 'Transfer',
-      date,
-      time,
-      receipt_url: null,
-    })
-    if (outResult.error) return { error: outResult.error }
+    // Both halves go in one request, so a transfer can't be saved by half.
+    const shared = { user_id: userId, amount, note: 'Transfer', date, time, receipt_url: null }
+    const { error } = await supabase.from('transactions').insert([
+      { ...shared, account_id: fromAccountId, category_id: expenseCategoryId, type: 'expense' },
+      { ...shared, account_id: toAccountId, category_id: incomeCategoryId, type: 'income' },
+    ])
+    if (error) return { error: error.message }
 
-    const inResult = await get().addTransaction({
-      account_id: toAccountId,
-      category_id: incomeCategoryId,
-      type: 'income',
-      amount,
-      note: 'Transfer',
-      date,
-      time,
-      receipt_url: null,
-    })
-    if (inResult.error) return { error: inResult.error }
-
-    return { error: null }
+    const isOutAdjusted = await adjustAccountBalance(fromAccountId, -amount)
+    const isInAdjusted = await adjustAccountBalance(toAccountId, amount)
+    return { error: null, isBalanceWrong: !isOutAdjusted || !isInAdjusted }
   },
 
   fetchExportTransactions: async (filters) => {
@@ -475,6 +410,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
 
       return query
         .order('date', { ascending: false })
+        .order('time', { ascending: false, nullsFirst: false })
         .order('id', { ascending: false })
         .range(from, to)
     })
@@ -498,6 +434,16 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
     const accountMap = new Map<string, string>()
     for (const a of (accounts ?? []) as { id: string; name: string }[]) {
       accountMap.set(a.name.toLowerCase(), a.id)
+    }
+
+    // The Bengali app shows its own names translated, so those are accepted too.
+    for (const c of (categories ?? []) as { id: string; name: string; type: string }[]) {
+      const key = `${builtInBengaliName(c.name)}|${c.type}`
+      if (builtInBengaliName(c.name) && !categoryMap.has(key)) categoryMap.set(key, c.id)
+    }
+    for (const a of (accounts ?? []) as { id: string; name: string }[]) {
+      const key = builtInBengaliName(a.name)
+      if (key && !accountMap.has(key)) accountMap.set(key, a.id)
     }
 
     let imported = 0
@@ -547,8 +493,8 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
       list: [],
       income: 0,
       expense: 0,
-      dailyTotals: groupByDay([]),
       allTimeBalance: 0,
+      hasTransactions: false,
     })
 
     return { error: null }

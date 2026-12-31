@@ -17,10 +17,10 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['vite.svg'],
       manifest: {
-        name: 'Ledger',
-        short_name: 'Ledger',
-        theme_color: '#6366f1',
-        background_color: '#0b0b10',
+        name: 'টাকাকড়ি',
+        short_name: 'টাকাকড়ি',
+        theme_color: '#1c2657',
+        background_color: '#1c2657',
         display: 'standalone',
         icons: [
           {

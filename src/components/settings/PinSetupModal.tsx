@@ -1,97 +1,63 @@
 import { useState } from 'react'
-import { Delete } from 'lucide-react'
-import { useUiStore } from '../../store/uiStore'
 import { hashPin } from '../../lib/pin'
+import { tr } from '../../lib/i18n'
+import { useUiStore } from '../../store/uiStore'
 import { Sheet } from '../ui/Sheet'
+import { PIN_LENGTH, PinPad } from './PinPad'
 
 interface PinSetupModalProps {
   onClose: () => void
   onSaved: () => void
 }
 
-const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del']
-
 export function PinSetupModal({ onClose, onSaved }: PinSetupModalProps) {
-  const [stage, setStage] = useState<'enter' | 'confirm'>('enter')
-  const [firstPin, setFirstPin] = useState('')
+  // Set once the PIN has been typed the first time.
+  const [firstPin, setFirstPin] = useState<string | null>(null)
   const [digits, setDigits] = useState('')
   const [error, setError] = useState<string | null>(null)
   const setPin = useUiStore((s) => s.setPin)
 
-  async function handleKey(key: string) {
-    if (key === 'del') {
-      setDigits((d) => d.slice(0, -1))
-      return
-    }
-    if (key === '') return
-
+  async function handleChange(next: string) {
     setError(null)
-    const next = (digits + key).slice(0, 4)
     setDigits(next)
+    if (next.length < PIN_LENGTH) return
 
-    if (next.length !== 4) return
-
-    if (stage === 'enter') {
+    if (firstPin === null) {
       setFirstPin(next)
       setDigits('')
-      setStage('confirm')
       return
     }
-
     if (next !== firstPin) {
-      setError("PINs didn't match — try again")
-      setFirstPin('')
+      setError(tr('দুইবার এক হয়নি, আবার দিন', "The PINs didn't match, try again"))
+      setFirstPin(null)
       setDigits('')
-      setStage('enter')
       return
     }
 
-    const hash = await hashPin(next)
-    setPin(hash)
+    setPin(await hashPin(next))
     onSaved()
     onClose()
   }
 
   return (
     <Sheet
-      title={stage === 'enter' ? 'Set a 4-digit PIN' : 'Confirm your PIN'}
+      title={
+        firstPin === null
+          ? tr('৪ সংখ্যার পিন দিন', 'Set a 4-digit PIN')
+          : tr('একই পিন আবার দিন', 'Type the PIN again')
+      }
       onClose={onClose}
     >
-      <div className="mb-5 flex flex-col items-center gap-3 text-center">
-        <p
-          role={error ? 'alert' : undefined}
-          className={`text-sm ${error ? 'font-medium text-expense' : 'text-textsecondary'}`}
-        >
-          {error ?? (stage === 'enter' ? "You'll type it to open Ledger" : 'Type the same PIN again')}
-        </p>
-        <div className="flex gap-3">
-          {[0, 1, 2, 3].map((i) => (
-            <div
-              key={i}
-              className={`h-3 w-3 rounded-full ${
-                i < digits.length ? 'bg-accent' : 'bg-border'
-              }`}
-            />
-          ))}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-3 gap-3">
-        {KEYS.map((key, i) =>
-          key === '' ? (
-            <div key={i} />
-          ) : (
-            <button
-              key={i}
-              onClick={() => handleKey(key)}
-              aria-label={key === 'del' ? 'Delete last digit' : undefined}
-              className="flex h-14 items-center justify-center rounded-full bg-surface text-lg font-medium text-textprimary"
-            >
-              {key === 'del' ? <Delete size={20} /> : key}
-            </button>
-          )
-        )}
-      </div>
+      <p
+        role={error ? 'alert' : undefined}
+        className={`text-center text-sm ${error ? 'font-medium text-expense' : 'text-textsecondary'}`}
+      >
+        {error ??
+          (firstPin === null
+            ? tr('অ্যাপ খুলতে এই পিন লাগবে', "You'll type it to open Takakori")
+            : tr('ঠিক আছে কি না মিলিয়ে নিচ্ছি', 'To make sure it is right'))}
+      </p>
+      <PinPad value={digits} onChange={handleChange} onSheet />
     </Sheet>
   )
 }

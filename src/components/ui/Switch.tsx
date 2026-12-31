@@ -12,16 +12,16 @@ export function Switch({ label, checked, onChange }: SwitchProps) {
       role="switch"
       aria-checked={checked}
       aria-label={label}
-      className="flex h-11 w-12 shrink-0 items-center"
+      className="flex h-11 w-[50px] shrink-0 items-center"
     >
       <span
-        className={`relative block h-7 w-12 rounded-full transition-colors ${
-          checked ? 'bg-accent' : 'bg-textsecondary/50'
+        className={`block h-[29px] w-[50px] rounded-full p-[3px] transition-colors ${
+          checked ? 'bg-accent' : 'bg-[#8b93ad]'
         }`}
       >
         <span
-          className={`absolute left-1 top-1 h-5 w-5 rounded-full bg-white shadow transition-transform ${
-            checked ? 'translate-x-5' : 'translate-x-0'
+          className={`block h-[23px] w-[23px] rounded-full bg-white transition-transform ${
+            checked ? 'translate-x-[21px]' : ''
           }`}
         />
       </span>

@@ -13,6 +13,7 @@ import { ForgotPasswordScreen } from './pages/auth/ForgotPasswordScreen'
 import { ResetPasswordScreen } from './pages/auth/ResetPasswordScreen'
 import { Dashboard } from './pages/app/Dashboard'
 import { Transactions } from './pages/app/Transactions'
+import { SearchScreen } from './pages/app/SearchScreen'
 import { Budget } from './pages/app/Budget'
 import { Goals } from './pages/app/Goals'
 import { Settings } from './pages/app/Settings'
@@ -29,6 +30,7 @@ function App() {
   const autoLock = useUiStore((s) => s.autoLock)
   const unlock = useUiStore((s) => s.unlock)
   const lock = useUiStore((s) => s.lock)
+  const language = useUiStore((s) => s.language)
 
   const isAuthLoading = useAuthStore((s) => s.isLoading)
   const userId = useAuthStore((s) => s.user?.id)
@@ -47,17 +49,27 @@ function App() {
 
     const minutes = Number(autoLock)
     let timer: number
+    let lastUsed = Date.now()
 
     function resetTimer() {
+      lastUsed = Date.now()
       window.clearTimeout(timer)
       timer = window.setTimeout(() => lock(), minutes * 60 * 1000)
     }
 
+    // Phones stop timers while the app is in the background.
+    function checkOnReturn() {
+      if (document.visibilityState !== 'visible') return
+      if (Date.now() - lastUsed >= minutes * 60 * 1000) lock()
+    }
+
     const events = ['mousedown', 'touchstart', 'keydown'] as const
     events.forEach((e) => window.addEventListener(e, resetTimer))
+    document.addEventListener('visibilitychange', checkOnReturn)
     resetTimer()
 
     return () => {
+      document.removeEventListener('visibilitychange', checkOnReturn)
       window.clearTimeout(timer)
       events.forEach((e) => window.removeEventListener(e, resetTimer))
     }
@@ -69,7 +81,8 @@ function App() {
   }
 
   return (
-    <BrowserRouter>
+    // The key redraws every page when the language changes.
+    <BrowserRouter key={language}>
       <Routes>
         <Route path="/" element={<SplashScreen />} />
 
@@ -83,6 +96,7 @@ function App() {
         <Route element={<AppLayout />}>
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/transactions" element={<Transactions />} />
+          <Route path="/transactions/search" element={<SearchScreen />} />
           <Route path="/budget" element={<Budget />} />
           <Route path="/goals" element={<Goals />} />
           <Route path="/settings" element={<Settings />} />

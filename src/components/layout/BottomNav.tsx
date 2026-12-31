@@ -1,44 +1,64 @@
-import { NavLink } from 'react-router-dom'
-import { Home, Receipt, Target, Star, Settings } from 'lucide-react'
-import { useTranslation } from '../../lib/i18n'
-import type { TranslationKey } from '../../lib/i18n'
+import { NavLink, useLocation } from 'react-router-dom'
+import { House, LayoutGrid, Plus, ReceiptText, Target } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { tr } from '../../lib/i18n'
+import { useEntryStore } from '../../store/entryStore'
 
-const TABS: { to: string; labelKey: TranslationKey; icon: typeof Home }[] = [
-  { to: '/dashboard', labelKey: 'home', icon: Home },
-  { to: '/transactions', labelKey: 'transactions', icon: Receipt },
-  { to: '/budget', labelKey: 'budget', icon: Target },
-  { to: '/goals', labelKey: 'goals', icon: Star },
-  { to: '/settings', labelKey: 'settings', icon: Settings },
-]
+// Pages that are opened from "More".
+const MORE_PATHS = ['/settings', '/goals', '/analytics']
 
 export function BottomNav() {
-  const t = useTranslation()
+  const { pathname } = useLocation()
+  const openForm = useEntryStore((s) => s.openForm)
+  const isUnder = (path: string) => pathname === path || pathname.startsWith(`${path}/`)
 
   return (
-    <nav className="fixed bottom-0 left-1/2 z-10 h-[calc(4rem+env(safe-area-inset-bottom))] w-full max-w-[430px] -translate-x-1/2 bg-card border-t border-border flex items-center justify-around pb-[env(safe-area-inset-bottom)] print:hidden">
-      {TABS.map(({ to, labelKey, icon: Icon }) => (
-        <NavLink
-          key={to}
-          to={to}
-          className="flex flex-col items-center justify-center gap-1 min-w-[56px] min-h-[48px]"
+    <nav className="fixed inset-x-0 bottom-0 z-30 mx-auto grid max-w-[430px] grid-cols-5 border-t border-border bg-nav px-1.5 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-1 print:hidden">
+      <Tab to="/dashboard" label={tr('হোম', 'Home')} icon={House} isActive={isUnder('/dashboard')} />
+      <Tab
+        to="/transactions"
+        label={tr('লেনদেন', 'History')}
+        icon={ReceiptText}
+        isActive={isUnder('/transactions')}
+      />
+      <div className="flex justify-center">
+        <button
+          type="button"
+          onClick={() => openForm()}
+          aria-label={tr('নতুন লেনদেন যোগ করুন', 'Add transaction')}
+          className="-mt-6 flex h-[66px] w-[66px] items-center justify-center rounded-full border-4 border-surface bg-btn text-white"
         >
-          {({ isActive }) => (
-            <>
-              <Icon
-                size={22}
-                className={isActive ? 'text-accent' : 'text-textsecondary'}
-              />
-              <span
-                className={`text-xs ${
-                  isActive ? 'text-accent font-medium' : 'text-textsecondary'
-                }`}
-              >
-                {t(labelKey)}
-              </span>
-            </>
-          )}
-        </NavLink>
-      ))}
+          <Plus size={26} strokeWidth={2.2} />
+        </button>
+      </div>
+      <Tab to="/budget" label={tr('বাজেট', 'Budget')} icon={Target} isActive={isUnder('/budget')} />
+      <Tab
+        to="/settings"
+        label={tr('আরও', 'More')}
+        icon={LayoutGrid}
+        isActive={MORE_PATHS.some(isUnder)}
+      />
     </nav>
+  )
+}
+
+interface TabProps {
+  to: string
+  label: string
+  icon: LucideIcon
+  isActive: boolean
+}
+
+function Tab({ to, label, icon: Icon, isActive }: TabProps) {
+  return (
+    <NavLink
+      to={to}
+      className={`flex h-[60px] min-w-0 flex-col items-center justify-center gap-[3px] text-xs ${
+        isActive ? 'font-semibold text-accent' : 'text-textsecondary'
+      }`}
+    >
+      <Icon size={22} strokeWidth={isActive ? 2.1 : 1.7} />
+      <span className="max-w-full truncate">{label}</span>
+    </NavLink>
   )
 }

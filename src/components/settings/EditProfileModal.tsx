@@ -1,11 +1,15 @@
 import { useState } from 'react'
-import { useProfileStore } from '../../store/profileStore'
-import { PRIMARY_BUTTON, Sheet } from '../ui/Sheet'
-import { ColorPicker, IconPicker } from '../ui/PickerGrids'
-import { SegmentedControl } from '../ui/SegmentedControl'
-import { ProfileAvatar } from './ProfileAvatar'
+import { User } from 'lucide-react'
 import { SWATCH_COLORS } from '../../constants/colors'
 import { AVATAR_EMOJI_OPTIONS } from '../../constants/icons'
+import { errorText, tr } from '../../lib/i18n'
+import { useProfileStore } from '../../store/profileStore'
+import { Field } from '../ui/Field'
+import { ColorPicker, IconPicker } from '../ui/PickerGrids'
+import { SegmentedControl } from '../ui/SegmentedControl'
+import { Sheet } from '../ui/Sheet'
+import { LABEL, PRIMARY_BUTTON } from '../ui/styles'
+import { ProfileAvatar } from './ProfileAvatar'
 
 interface EditProfileModalProps {
   onClose: () => void
@@ -15,10 +19,12 @@ interface EditProfileModalProps {
 type AvatarStyle = 'initial' | 'emoji'
 
 export function EditProfileModal({ onClose, onSaved }: EditProfileModalProps) {
-  const currentName = useProfileStore((s) => s.name)
-  const currentColor = useProfileStore((s) => s.avatarColor)
-  const currentEmoji = useProfileStore((s) => s.avatarEmoji)
-  const saveProfile = useProfileStore((s) => s.saveProfile)
+  const {
+    name: currentName,
+    avatarColor: currentColor,
+    avatarEmoji: currentEmoji,
+    saveProfile,
+  } = useProfileStore()
 
   const [name, setName] = useState(currentName)
   const [avatarColor, setAvatarColor] = useState(currentColor)
@@ -27,14 +33,12 @@ export function EditProfileModal({ onClose, onSaved }: EditProfileModalProps) {
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const previewEmoji = avatarStyle === 'emoji' ? emoji : null
-  const isDirty =
-    name !== currentName || avatarColor !== currentColor || previewEmoji !== currentEmoji
+  const avatarEmoji = avatarStyle === 'emoji' ? emoji : null
 
   async function handleSave() {
     setError(null)
     if (!name.trim()) {
-      setError('Enter your name')
+      setError(tr('আপনার নাম লিখুন', 'Enter your name'))
       return
     }
 
@@ -42,70 +46,74 @@ export function EditProfileModal({ onClose, onSaved }: EditProfileModalProps) {
     const result = await saveProfile({
       name: name.trim(),
       avatar_color: avatarColor,
-      avatar_emoji: avatarStyle === 'emoji' ? emoji : null,
+      avatar_emoji: avatarEmoji,
     })
     setIsSaving(false)
 
     if (result.error) {
-      setError(result.error)
+      setError(errorText(result.error))
       return
     }
-
     onSaved()
     onClose()
   }
 
+  const styleLabel = tr('ছবির ধরন', 'Picture')
+
   return (
     <Sheet
-      title={'Edit Profile'}
+      title={tr('প্রোফাইল', 'Profile')}
+      isFullScreen
       onClose={onClose}
-      isDirty={isDirty}
+      isDirty={
+        name !== currentName || avatarColor !== currentColor || avatarEmoji !== currentEmoji
+      }
       isBusy={isSaving}
       error={error}
       footer={
-        <button onClick={handleSave} disabled={isSaving} className={PRIMARY_BUTTON}>
-          {isSaving ? 'Saving…' : 'Save'}
+        <button type="button" onClick={handleSave} disabled={isSaving} className={PRIMARY_BUTTON}>
+          {isSaving ? tr('সেভ হচ্ছে…', 'Saving…') : tr('সেভ করুন', 'Save')}
         </button>
       }
     >
-      <div className="mb-4 flex justify-center">
-        <ProfileAvatar
-          name={name}
-          avatarColor={avatarColor}
-          avatarEmoji={previewEmoji}
-          className="h-16 w-16 text-2xl"
-        />
+      <div className="flex shrink-0 justify-center">
+        <ProfileAvatar name={name} avatarColor={avatarColor} avatarEmoji={avatarEmoji} size={84} />
       </div>
-
-      <input
-        aria-label="Your name"
+      <Field
+        label={tr('নাম', 'Name')}
+        icon={User}
+        autoComplete="name"
         value={name}
         onChange={(e) => setName(e.target.value)}
-        placeholder="Your name"
-        className="mb-4 min-h-[48px] w-full rounded-lg border border-border bg-surface px-4 py-3 text-textprimary placeholder:text-textsecondary"
+        placeholder={tr('আপনার নাম', 'Your name')}
       />
-
-      <h3 className="mb-2 text-sm font-medium text-textsecondary">Avatar Color</h3>
-      <div className="mb-4">
-        <ColorPicker colors={SWATCH_COLORS} value={avatarColor} onChange={setAvatarColor} />
+      <div className="flex shrink-0 flex-col gap-1.5">
+        <span className={LABEL}>{styleLabel}</span>
+        <SegmentedControl
+          label={styleLabel}
+          options={[
+            { value: 'initial', label: tr('নামের অক্ষর', 'Initial') },
+            { value: 'emoji', label: tr('ইমোজি', 'Emoji') },
+          ]}
+          value={avatarStyle}
+          onChange={setAvatarStyle}
+        />
       </div>
-
-      <h3 className="mb-2 text-sm font-medium text-textsecondary">Avatar Style</h3>
-      <SegmentedControl
-        label="Avatar style"
-        options={[
-          { value: 'initial', label: 'Initial' },
-          { value: 'emoji', label: 'Emoji' },
-        ]}
-        value={avatarStyle}
-        onChange={setAvatarStyle}
-      />
-
       {avatarStyle === 'emoji' && (
-        <div className="mt-4">
-          <IconPicker icons={AVATAR_EMOJI_OPTIONS} value={emoji} onChange={setEmoji} columns={4} />
-        </div>
+        <IconPicker
+          label={tr('ইমোজি', 'Emoji')}
+          icons={AVATAR_EMOJI_OPTIONS}
+          value={emoji}
+          onChange={setEmoji}
+          asEmoji
+        />
       )}
+      <ColorPicker
+        label={tr('ছবির রং', 'Picture color')}
+        colors={SWATCH_COLORS}
+        value={avatarColor}
+        onChange={setAvatarColor}
+      />
     </Sheet>
   )
 }

@@ -1,17 +1,22 @@
 import { useState } from 'react'
-import { useCategoryStore } from '../../store/categoryStore'
-import { PRIMARY_BUTTON, Sheet } from '../ui/Sheet'
 import { SWATCH_COLORS } from '../../constants/colors'
 import { CATEGORY_ICON_OPTIONS } from '../../constants/icons'
+import { errorText, tr } from '../../lib/i18n'
+import { useCategoryStore } from '../../store/categoryStore'
+import type { Category, CategoryInput, TransactionType } from '../../types'
+import { Field } from '../ui/Field'
+import { IconTile } from '../ui/IconTile'
 import { ColorPicker, IconPicker } from '../ui/PickerGrids'
 import { SegmentedControl } from '../ui/SegmentedControl'
-import type { Category, TransactionType } from '../../types'
+import { Sheet } from '../ui/Sheet'
+import { DELETE_BUTTON, PRIMARY_BUTTON } from '../ui/styles'
 
 interface CategorySheetProps {
-  category?: Category | null
-  defaultType?: TransactionType
+  category: Category | null
+  defaultType: TransactionType
   onClose: () => void
-  onSaved: () => void
+  onSaved: (saved: CategoryInput) => void
+  onDelete?: () => void
 }
 
 export function CategorySheet({
@@ -19,20 +24,20 @@ export function CategorySheet({
   defaultType,
   onClose,
   onSaved,
+  onDelete,
 }: CategorySheetProps) {
-  const isEdit = Boolean(category)
-  const [name, setName] = useState(category?.name ?? '')
-  const [type, setType] = useState<TransactionType>(category?.type ?? defaultType ?? 'expense')
-  const [icon, setIcon] = useState(category?.icon ?? CATEGORY_ICON_OPTIONS[0])
-  const [color, setColor] = useState(category?.color ?? SWATCH_COLORS[0].hex)
+  const initial: CategoryInput = {
+    name: category?.name ?? '',
+    type: category?.type ?? defaultType,
+    icon: category?.icon ?? CATEGORY_ICON_OPTIONS[0],
+    color: category?.color ?? SWATCH_COLORS[0],
+  }
+  const [name, setName] = useState(initial.name)
+  const [type, setType] = useState(initial.type)
+  const [icon, setIcon] = useState(initial.icon)
+  const [color, setColor] = useState(initial.color)
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-
-  const isDirty =
-    name !== (category?.name ?? '') ||
-    icon !== (category?.icon ?? CATEGORY_ICON_OPTIONS[0]) ||
-    color !== (category?.color ?? SWATCH_COLORS[0].hex) ||
-    type !== (category?.type ?? defaultType ?? 'expense')
 
   const addCategory = useCategoryStore((s) => s.addCategory)
   const updateCategory = useCategoryStore((s) => s.updateCategory)
@@ -40,65 +45,76 @@ export function CategorySheet({
   async function handleSave() {
     setError(null)
     if (!name.trim()) {
-      setError('Enter a category name')
+      setError(tr('ক্যাটাগরির নাম লিখুন', 'Enter a category name'))
       return
     }
 
     setIsSaving(true)
     const input = { name: name.trim(), type, icon, color }
-    const result = isEdit
-      ? await updateCategory(category!.id, input)
-      : await addCategory(input)
+    const result = category ? await updateCategory(category.id, input) : await addCategory(input)
     setIsSaving(false)
 
     if (result.error) {
-      setError(result.error)
+      setError(errorText(result.error))
       return
     }
-
-    onSaved()
+    onSaved(input)
     onClose()
   }
 
   return (
     <Sheet
-      title={isEdit ? 'Edit Category' : 'Add Category'}
+      title={category ? tr('ক্যাটাগরি বদলান', 'Edit category') : tr('নতুন ক্যাটাগরি', 'New category')}
+      isFullScreen
       onClose={onClose}
-      isDirty={isDirty}
+      isDirty={
+        name !== initial.name ||
+        icon !== initial.icon ||
+        color !== initial.color ||
+        type !== initial.type
+      }
       isBusy={isSaving}
       error={error}
       footer={
-        <button onClick={handleSave} disabled={isSaving} className={PRIMARY_BUTTON}>
-          {isSaving ? 'Saving…' : 'Save'}
-        </button>
+        <>
+          <button type="button" onClick={handleSave} disabled={isSaving} className={PRIMARY_BUTTON}>
+            {isSaving ? tr('সেভ হচ্ছে…', 'Saving…') : tr('সেভ করুন', 'Save')}
+          </button>
+          {onDelete && (
+            <button type="button" onClick={onDelete} disabled={isSaving} className={DELETE_BUTTON}>
+              {tr('ক্যাটাগরি মুছুন', 'Delete category')}
+            </button>
+          )}
+        </>
       }
     >
-      <input
-        aria-label="Category name"
+      <div className="flex shrink-0 justify-center">
+        <IconTile icon={icon} color={color} size={68} />
+      </div>
+      <SegmentedControl
+        label={tr('ধরন', 'Type')}
+        options={[
+          {
+            value: 'expense',
+            label: tr('খরচ', 'Expense'),
+            activeClassName: 'bg-expense-tint text-expense',
+          },
+          {
+            value: 'income',
+            label: tr('আয়', 'Income'),
+            activeClassName: 'bg-income-tint text-income',
+          },
+        ]}
+        value={type}
+        onChange={setType}
+      />
+      <Field
+        label={tr('নাম', 'Name')}
         value={name}
         onChange={(e) => setName(e.target.value)}
-        placeholder="Category name"
-        className="mb-4 min-h-[48px] w-full rounded-lg border border-border bg-surface px-4 py-3 text-textprimary placeholder:text-textsecondary"
+        placeholder={tr('যেমন: মরিচ চাষ', 'e.g. Groceries')}
       />
-
-      <div className="mb-4">
-        <SegmentedControl
-          label="Type"
-          options={[
-            { value: 'expense', label: 'Expense', activeClassName: 'bg-red-600' },
-            { value: 'income', label: 'Income', activeClassName: 'bg-green-700' },
-          ]}
-          value={type}
-          onChange={setType}
-        />
-      </div>
-
-      <h3 className="mb-2 text-sm font-medium text-textsecondary">Icon</h3>
-      <div className="mb-4 max-h-60 overflow-y-auto">
-        <IconPicker icons={CATEGORY_ICON_OPTIONS} value={icon} onChange={setIcon} />
-      </div>
-
-      <h3 className="mb-2 text-sm font-medium text-textsecondary">Color</h3>
+      <IconPicker icons={CATEGORY_ICON_OPTIONS} value={icon} onChange={setIcon} />
       <ColorPicker colors={SWATCH_COLORS} value={color} onChange={setColor} />
     </Sheet>
   )

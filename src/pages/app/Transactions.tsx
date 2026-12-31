@@ -1,98 +1,64 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { CalendarDays, Plus, Search } from 'lucide-react'
-import { PeriodPicker } from '../../components/transactions/PeriodPicker'
+import { CalendarDays, ChevronLeft, ChevronRight, ReceiptText, Search, X } from 'lucide-react'
+import { HEADER_BUTTON, SectionTitle, TabHeader } from '../../components/layout/Header'
 import { CategoryTiles } from '../../components/transactions/CategoryTiles'
 import { DayHistory } from '../../components/transactions/DayHistory'
-import { AddTransactionSheet } from '../../components/transactions/AddTransactionSheet'
-import type { EntryType } from '../../components/transactions/AddTransactionSheet'
-import { TransactionDetailModal } from '../../components/transactions/TransactionDetailModal'
-import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { CustomRangeModal } from '../../components/ui/CustomRangeModal'
+import { EmptyState } from '../../components/ui/EmptyState'
+import { FitAmount } from '../../components/ui/FitAmount'
+import { IconTile } from '../../components/ui/IconTile'
+import { ListCard } from '../../components/ui/ListRow'
 import { LoadError } from '../../components/ui/LoadError'
-import { Toast, type ToastType } from '../../components/ui/Toast'
-import { useTransactionStore } from '../../store/transactionStore'
-import { useAuthStore } from '../../store/authStore'
-import { formatCurrency, formatCurrencyShort, formatDate } from '../../lib/formatters'
-import { getPeriodWindow } from '../../lib/transactionPeriods'
+import { PeriodChips } from '../../components/ui/PeriodChips'
+import { ICON_BUTTON } from '../../components/ui/styles'
+import { formatCount, formatCurrency, formatSigned } from '../../lib/formatters'
+import { displayName, tr } from '../../lib/i18n'
 import {
   categoryKey,
-  findTransferPartner,
   groupByCategoryKey,
   groupByDayAndCategory,
   isTransfer,
   sumByType,
 } from '../../lib/transactionGroups'
 import type { CategoryTotal } from '../../lib/transactionGroups'
-import type { DateRange, TransactionPeriod, TransactionWithCategory } from '../../types'
+import { getPeriodWindow, getTransactionPeriods } from '../../lib/transactionPeriods'
+import { useAuthStore } from '../../store/authStore'
+import { useEntryStore } from '../../store/entryStore'
+import { useTransactionStore } from '../../store/transactionStore'
+import type { DateRange, TransactionPeriod } from '../../types'
 
 interface TransactionsLocationState {
-  openAdd?: boolean
-  type?: string
   period?: TransactionPeriod
+  offset?: number
   customRange?: DateRange | null
+  category?: CategoryTotal
 }
 
 export function Transactions() {
-  const location = useLocation()
   const navigate = useNavigate()
-
-  const [searchOpen, setSearchOpen] = useState(false)
-  const [searchQuery, setSearchQuery] = useState('')
-
-  const initialState = location.state as TransactionsLocationState | null
+  const initialState = useLocation().state as TransactionsLocationState | null
   const [period, setPeriod] = useState<TransactionPeriod>(initialState?.period ?? 'today')
-  const [offset, setOffset] = useState(0)
+  const [offset, setOffset] = useState(initialState?.offset ?? 0)
   const [customRange, setCustomRange] = useState<DateRange | null>(
     initialState?.customRange ?? null
   )
   const [showCustomModal, setShowCustomModal] = useState(false)
-  // Kept when the period changes, so the same categories can be compared across periods.
-  const [selectedCategories, setSelectedCategories] = useState<CategoryTotal[]>([])
-
-  const [selectedTransaction, setSelectedTransaction] = useState<TransactionWithCategory | null>(
-    null
-  )
-  const [showAddSheet, setShowAddSheet] = useState(false)
-  const [pendingType, setPendingType] = useState<EntryType | undefined>(undefined)
-  const [editingTransaction, setEditingTransaction] = useState<TransactionWithCategory | null>(
-    null
-  )
-  const [deleteTarget, setDeleteTarget] = useState<TransactionWithCategory | null>(null)
-  const [isDeleting, setIsDeleting] = useState(false)
-  const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
+  // Kept when the period changes, so one category can be compared across periods.
+  const [selected, setSelected] = useState<CategoryTotal | null>(initialState?.category ?? null)
 
   const isAuthLoading = useAuthStore((s) => s.isLoading)
   const userId = useAuthStore((s) => s.user?.id)
+  const { openDetail, askDelete, version } = useEntryStore()
 
   const list = useTransactionStore((s) => s.list)
   const isListLoading = useTransactionStore((s) => s.isListLoading)
   const listError = useTransactionStore((s) => s.listError)
   const fetchTransactions = useTransactionStore((s) => s.fetchTransactions)
-  const deleteTransaction = useTransactionStore((s) => s.deleteTransaction)
 
-  useEffect(() => {
-    const state = location.state as TransactionsLocationState | null
-    if (!state?.openAdd) return
+  const { start, end, title } = getPeriodWindow(period, offset, customRange)
 
-    setEditingTransaction(null)
-    setPendingType(
-      state.type === 'income' || state.type === 'expense' || state.type === 'transfer'
-        ? state.type
-        : undefined
-    )
-    setShowAddSheet(true)
-
-    // Clear the one-shot navigation state so this doesn't reopen on remount/back-nav.
-    navigate(location.pathname, { replace: true, state: null })
-  }, [location, navigate])
-
-  const { start, end, title, subtitle } = getPeriodWindow(period, offset, customRange)
-
-  const loadTransactions = useCallback(
-    () => fetchTransactions({ start, end }),
-    [fetchTransactions, start, end]
-  )
+  const load = useCallback(() => fetchTransactions({ start, end }), [fetchTransactions, start, end])
 
   useEffect(() => {
     // Wait for auth to resolve — on a hard reload landing directly on this
@@ -100,340 +66,282 @@ export function Transactions() {
     // immediately would read a not-yet-populated user id and silently
     // zero everything out with no retry once auth actually resolves.
     if (isAuthLoading) return
-    loadTransactions()
-  }, [isAuthLoading, userId, loadTransactions])
+    load()
+  }, [isAuthLoading, userId, load, version])
 
-  function handlePeriodSelect(next: TransactionPeriod) {
+  /** Remembers what was open, for coming back from the search. */
+  function openSearch() {
+    const state = { period, offset, customRange, category: selected ?? undefined }
+    navigate('/transactions', { replace: true, state })
+    navigate('/transactions/search', { state })
+  }
+
+  function selectPeriod(next: TransactionPeriod) {
     setPeriod(next)
     setOffset(0)
   }
 
-  function handleApplyCustomRange(range: DateRange) {
-    setCustomRange(range)
-    handlePeriodSelect('custom')
-    setShowCustomModal(false)
+  function selectCategory(category: CategoryTotal | null) {
+    setSelected(category)
+    window.scrollTo(0, 0)
   }
 
-  function handleToggleCategory(item: CategoryTotal) {
-    setSelectedCategories((prev) =>
-      prev.some((c) => c.key === item.key)
-        ? prev.filter((c) => c.key !== item.key)
-        : [...prev, item]
-    )
-  }
+  const isFirstLoad = isAuthLoading || (isListLoading && list.length === 0)
 
-  const income = useMemo(() => sumByType(list, 'income'), [list])
-  const expense = useMemo(() => sumByType(list, 'expense'), [list])
-  const net = income - expense
-
-  const selectedKeys = useMemo(
-    () => new Set(selectedCategories.map((c) => c.key)),
-    [selectedCategories]
+  const categories = useMemo(
+    () => groupByCategoryKey(list.filter((t) => !isTransfer(t))),
+    [list]
   )
+  const expenseCategories = categories.filter((c) => c.type === 'expense')
+  const incomeCategories = categories.filter((c) => c.type === 'income')
 
-  const categoryTotals = useMemo(() => {
-    const totals: CategoryTotal[] = groupByCategoryKey(list.filter((t) => !isTransfer(t)))
-    const usedKeys = new Set(totals.map((c) => c.key))
-    // A selected category stays visible at zero, so it can still be unselected.
-    const unused = selectedCategories.filter((c) => !usedKeys.has(c.key))
-    return [...totals, ...unused.map((c) => ({ ...c, amount: 0 }))]
-  }, [list, selectedCategories])
-
-  const history = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase()
-    return list.filter(
-      (t) =>
-        (selectedKeys.size === 0 || (selectedKeys.has(categoryKey(t)) && !isTransfer(t))) &&
-        (!q ||
-          (t.note ?? '').toLowerCase().includes(q) ||
-          (t.category?.name.toLowerCase().includes(q) ?? false))
-    )
-  }, [list, selectedKeys, searchQuery])
-
+  const history = useMemo(
+    () =>
+      selected ? list.filter((t) => categoryKey(t) === selected.key && !isTransfer(t)) : list,
+    [list, selected]
+  )
   const days = useMemo(() => groupByDayAndCategory(history), [history])
 
-  const isFiltered = selectedCategories.length > 0
-  const selectedExpense = sumByType(history, 'expense')
-  const selectedIncome = sumByType(history, 'income')
-  const selectedTotal = [
-    (selectedExpense > 0 || selectedIncome === 0) && formatCurrency(selectedExpense),
-    selectedIncome > 0 && `+${formatCurrency(selectedIncome)}`,
-  ]
-    .filter(Boolean)
-    .join(' and ')
-  const historySubtitle = isFiltered
-    ? `${selectedCategories.map((c) => c.name).join(', ')}: ${selectedTotal}`
-    : 'All categories'
-
-  // The list holds whole days, so the other half of a transfer is always in it.
-  const deletePartner = deleteTarget && findTransferPartner(list, deleteTarget)
-  const isDeletingTransfer = deleteTarget !== null && isTransfer(deleteTarget)
-
-  async function handleConfirmDelete() {
-    if (!deleteTarget || isDeleting) return
-    setIsDeleting(true)
-    const result = await deleteTransaction(deleteTarget.id)
-    const partnerResult =
-      !result.error && deletePartner ? await deleteTransaction(deletePartner.id) : null
-    setIsDeleting(false)
-    setDeleteTarget(null)
-
-    if (result.error) {
-      setToast({ message: "Couldn't delete it. Try again.", type: 'error' })
-      return
-    }
-    setSelectedTransaction(null)
-    if (partnerResult?.error) {
-      setToast({
-        message: 'Only one side of the transfer was deleted. Delete the other side too.',
-        type: 'error',
-      })
-      return
-    }
-    setToast({
-      message: isDeletingTransfer ? 'Transfer deleted' : 'Transaction deleted',
-      type: 'success',
-    })
-  }
-
   return (
-    <div className="relative flex flex-col gap-4 px-4 py-4">
-      <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-10 -mx-4 flex flex-col gap-2 bg-surface px-4 pb-2 pt-1">
-        {!searchOpen ? (
-          <div className="flex items-center justify-between">
-            <h1 className="text-xl font-semibold text-textprimary">Transactions</h1>
-            <div className="-mr-2 flex items-center">
-              <button
-                onClick={() => setSearchOpen(true)}
-                className="flex h-11 w-11 items-center justify-center rounded-full text-textsecondary"
-                aria-label="Search"
-              >
-                <Search size={20} />
-              </button>
-              <button
-                onClick={() => setShowCustomModal(true)}
-                aria-pressed={period === 'custom'}
-                className={`flex h-11 w-11 items-center justify-center rounded-full ${
-                  period === 'custom' ? 'bg-accent text-white' : 'text-textsecondary'
-                }`}
-                aria-label="Choose dates"
-              >
-                <CalendarDays size={20} />
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
-              <Search
-                size={16}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-textsecondary"
-              />
-              <input
-                autoFocus
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                aria-label="Search transactions"
-                placeholder="Search note or category"
-                className="min-h-[44px] w-full rounded-lg border border-border bg-card pl-9 pr-3 text-textprimary placeholder:text-textsecondary"
-              />
-            </div>
+    <>
+      <TabHeader
+        title={tr('লেনদেন', 'History')}
+        actions={
+          <>
             <button
-              onClick={() => {
-                setSearchOpen(false)
-                setSearchQuery('')
-              }}
-              className="-mr-2 min-h-[44px] px-2 text-sm text-accent"
+              type="button"
+              onClick={openSearch}
+              className={HEADER_BUTTON}
+              aria-label={tr('খুঁজুন', 'Search')}
             >
-              Cancel
+              <Search size={20} strokeWidth={1.8} />
             </button>
-          </div>
-        )}
-
-        <PeriodPicker
-          period={period}
-          title={title}
-          subtitle={subtitle}
-          isCurrent={offset === 0}
-          onSelect={handlePeriodSelect}
-          onPrevious={() => setOffset((o) => o + 1)}
-          onNext={() => setOffset((o) => Math.max(0, o - 1))}
+            <button
+              type="button"
+              onClick={() => setShowCustomModal(true)}
+              aria-pressed={period === 'custom'}
+              className={
+                period === 'custom'
+                  ? `${ICON_BUTTON} rounded-[14px] bg-accent text-white`
+                  : HEADER_BUTTON
+              }
+              aria-label={tr('তারিখ বাছুন', 'Choose dates')}
+            >
+              <CalendarDays size={20} strokeWidth={1.8} />
+            </button>
+          </>
+        }
+      >
+        <PeriodChips
+          options={getTransactionPeriods()}
+          value={period}
+          onSelect={selectPeriod}
         />
-      </div>
+      </TabHeader>
 
-      {listError ? (
-        <LoadError message="Couldn't load your transactions" onRetry={loadTransactions} />
-      ) : isAuthLoading || (isListLoading && list.length === 0) ? (
-        <div className="flex animate-pulse flex-col gap-4">
-          <div className="h-20 rounded-2xl bg-card" />
-          <div className="h-32 rounded-2xl bg-card" />
-          <div className="h-40 rounded-2xl bg-card" />
-        </div>
-      ) : (
-        <>
-          <div className="grid grid-cols-3 gap-1 rounded-2xl border border-border bg-card px-3 py-4">
-            <SummaryValue label="Expense" value={formatCurrencyShort(expense)} className="text-expense" />
-            <SummaryValue label="Income" value={formatCurrencyShort(income)} className="text-income" />
-            <SummaryValue
-              label="Left over"
-              value={`${net < 0 ? '-' : ''}${formatCurrencyShort(net)}`}
-              className="text-textprimary"
-            />
-          </div>
-
-          <CategoryTiles
-            title="Expense"
-            items={categoryTotals.filter((c) => c.type === 'expense')}
-            selectedKeys={selectedKeys}
-            onToggle={handleToggleCategory}
-          />
-          <CategoryTiles
-            title="Income"
-            items={categoryTotals.filter((c) => c.type === 'income')}
-            selectedKeys={selectedKeys}
-            onToggle={handleToggleCategory}
-          />
-
-          {(list.length > 0 || isFiltered) && (
-            <div className="flex min-h-[44px] items-center justify-between gap-3 px-1">
-              <div className="min-w-0">
-                <h2 className="text-lg font-semibold text-textprimary">History</h2>
-                <p className="break-words text-sm text-textsecondary">{historySubtitle}</p>
-              </div>
-              {isFiltered && (
-                <button
-                  onClick={() => setSelectedCategories([])}
-                  className="min-h-[44px] shrink-0 rounded-full bg-card px-4 text-sm font-medium text-accent"
-                >
-                  Show all
-                </button>
+      <div className="flex flex-col gap-4 px-4 pt-2">
+        {listError ? (
+          <LoadError title={tr('লেনদেন আনা যায়নি', "Couldn't load your transactions")} onRetry={load} />
+        ) : (
+          <>
+            <section className="panel px-2 pb-3.5 pt-1.5">
+              <PeriodStepper
+                title={title}
+                canStep={period !== 'custom'}
+                isCurrent={offset === 0}
+                onStep={(by) => setOffset((o) => Math.max(0, o + by))}
+              />
+              {selected ? (
+                <SelectedCategory
+                  category={selected}
+                  amount={isFirstLoad ? null : history.reduce((sum, t) => sum + t.amount, 0)}
+                  onClear={() => selectCategory(null)}
+                />
+              ) : (
+                <Totals
+                  expense={isFirstLoad ? null : sumByType(list, 'expense')}
+                  income={isFirstLoad ? null : sumByType(list, 'income')}
+                />
               )}
-            </div>
-          )}
+            </section>
 
-          <div className="flex flex-col gap-4 pb-20">
+            {isFirstLoad && (
+              <div className="flex animate-pulse flex-col gap-4">
+                <div className="h-40 rounded-[20px] bg-card" />
+                <div className="h-40 rounded-[20px] bg-card" />
+              </div>
+            )}
+
+            {!selected && expenseCategories.length > 0 && (
+              <section className="flex flex-col gap-2">
+                <SectionTitle title={tr('কোথায় কত খরচ', 'Where it went')} />
+                <CategoryTiles items={expenseCategories} onSelect={selectCategory} />
+              </section>
+            )}
+
+            {!selected && incomeCategories.length > 0 && (
+              <section className="flex flex-col gap-2">
+                <SectionTitle title={tr('আয় কোথা থেকে', 'Where it came from')} />
+                <ListCard>
+                  {incomeCategories.map((c) => (
+                    <button
+                      key={c.key}
+                      type="button"
+                      onClick={() => selectCategory(c)}
+                      className="flex min-h-[64px] w-full items-center gap-3 px-3.5 py-2.5 text-left"
+                    >
+                      <IconTile icon={c.icon} color={c.color} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[15px] font-medium">
+                          {displayName(c.name)}
+                        </span>
+                        <span className="block text-[12.5px] text-textsecondary">
+                          {formatCount(c.items.length)}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-[15px] font-semibold text-income">
+                        +{formatCurrency(c.amount)}
+                      </span>
+                    </button>
+                  ))}
+                </ListCard>
+              </section>
+            )}
+
             {days.map((day) => (
               <DayHistory
                 key={day.date}
                 day={day}
-                onOpen={setSelectedTransaction}
-                onDelete={setDeleteTarget}
+                isSingleCategory={selected !== null}
+                onOpen={openDetail}
+                onDelete={askDelete}
               />
             ))}
 
-            {days.length === 0 && (
-              <div className="rounded-2xl border border-border bg-card px-4 py-10 text-center">
-                <p className="break-words text-sm text-textsecondary">
-                  {searchQuery.trim()
-                    ? `No results for "${searchQuery.trim()}" in ${title}`
-                    : `No transactions in ${title}`}
-                </p>
-                {searchQuery.trim() && (
-                  <button
-                    onClick={() => setSearchQuery('')}
-                    className="mt-1 min-h-[44px] px-4 text-sm font-medium text-accent"
-                  >
-                    Clear search
-                  </button>
-                )}
-              </div>
+            {!isFirstLoad && days.length === 0 && (
+              <EmptyState
+                icon={ReceiptText}
+                title={tr('এই সময়ে কোনো লেনদেন নেই', 'No transactions in this period')}
+                message={tr('ওপর থেকে অন্য সময় বেছে দেখুন।', 'Try another period above.')}
+              />
             )}
-          </div>
-        </>
-      )}
-
-      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-[430px] justify-end px-4">
-        <button
-          onClick={() => {
-            setEditingTransaction(null)
-            setPendingType(undefined)
-            setShowAddSheet(true)
-          }}
-          className="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-full bg-accent text-white shadow-lg hover:bg-accent-hover"
-          aria-label="Add transaction"
-        >
-          <Plus size={24} />
-        </button>
+          </>
+        )}
       </div>
 
       {showCustomModal && (
         <CustomRangeModal
           initial={customRange}
-          onApply={handleApplyCustomRange}
+          onApply={(range) => {
+            setCustomRange(range)
+            selectPeriod('custom')
+            setShowCustomModal(false)
+          }}
           onClose={() => setShowCustomModal(false)}
         />
       )}
+    </>
+  )
+}
 
-      {(showAddSheet || editingTransaction) && (
-        <AddTransactionSheet
-          transaction={editingTransaction}
-          defaultType={editingTransaction ? undefined : pendingType}
-          onClose={() => {
-            setShowAddSheet(false)
-            setEditingTransaction(null)
-            setPendingType(undefined)
-          }}
-          onSaved={(date) => {
-            loadTransactions()
-            const isVisible = date >= start && date <= end
-            const verb = editingTransaction ? 'Updated' : 'Added'
-            setToast({
-              message: isVisible
-                ? `Transaction ${verb.toLowerCase()}`
-                : `${verb} on ${formatDate(date)}. Change the period to see it.`,
-              type: 'success',
-            })
-          }}
-        />
+interface PeriodStepperProps {
+  title: string
+  canStep: boolean
+  isCurrent: boolean
+  /** 1 goes one period back, -1 one forward. */
+  onStep: (by: 1 | -1) => void
+}
+
+function PeriodStepper({ title, canStep, isCurrent, onStep }: PeriodStepperProps) {
+  return (
+    <div className="flex min-h-[44px] items-center justify-between">
+      {canStep && (
+        <button
+          type="button"
+          onClick={() => onStep(1)}
+          className={ICON_BUTTON}
+          aria-label={tr('আগের সময়', 'Previous period')}
+        >
+          <ChevronLeft size={20} />
+        </button>
       )}
-
-      {selectedTransaction && (
-        <TransactionDetailModal
-          transaction={selectedTransaction}
-          onClose={() => setSelectedTransaction(null)}
-          onEdit={() => {
-            setEditingTransaction(selectedTransaction)
-            setSelectedTransaction(null)
-          }}
-          onDelete={() => setDeleteTarget(selectedTransaction)}
-        />
-      )}
-
-      {deleteTarget && (
-        <ConfirmDialog
-          title={isDeletingTransfer ? 'Delete transfer?' : 'Delete transaction?'}
-          message={
-            !isDeletingTransfer
-              ? "This can't be undone. The linked account balance will be adjusted back."
-              : deletePartner
-                ? "Both sides will be deleted and both account balances adjusted back. This can't be undone."
-                : "Only this side will be deleted, because its other side couldn't be matched. Delete the other side yourself. This can't be undone."
-          }
-          isBusy={isDeleting}
-          confirmLabel={isDeleting ? 'Deleting…' : 'Delete'}
-          onConfirm={handleConfirmDelete}
-          onCancel={() => setDeleteTarget(null)}
-        />
-      )}
-
-      {toast && (
-        <Toast message={toast.message} type={toast.type} onDismiss={() => setToast(null)} />
+      <h2 aria-live="polite" className="flex-1 text-center text-[15px] font-semibold">
+        {title}
+      </h2>
+      {canStep && (
+        <button
+          type="button"
+          onClick={() => onStep(-1)}
+          disabled={isCurrent}
+          className={`${ICON_BUTTON} disabled:text-textsecondary disabled:opacity-40`}
+          aria-label={tr('পরের সময়', 'Next period')}
+        >
+          <ChevronRight size={20} />
+        </button>
       )}
     </div>
   )
 }
 
-interface SummaryValueProps {
-  label: string
-  value: string
-  className: string
+/** The amounts are null while they load. */
+function Totals({ expense, income }: { expense: number | null; income: number | null }) {
+  return (
+    <div className="grid grid-cols-3 gap-1.5 px-1.5 pt-0.5">
+      <SummaryValue
+        label={tr('খরচ', 'Expense')}
+        value={expense === null ? '…' : formatCurrency(expense)}
+        className="bg-expense-tint text-expense"
+      />
+      <SummaryValue
+        label={tr('আয়', 'Income')}
+        value={income === null ? '…' : formatCurrency(income)}
+        className="bg-income-tint text-income"
+      />
+      <SummaryValue
+        label={tr('বাকি', 'Left over')}
+        value={income === null || expense === null ? '…' : formatSigned(income - expense)}
+        className="bg-surface text-textprimary"
+      />
+    </div>
+  )
 }
 
-function SummaryValue({ label, value, className }: SummaryValueProps) {
+function SummaryValue(props: { label: string; value: string; className: string }) {
   return (
-    <div className="min-w-0">
-      <p className="text-xs text-textsecondary">{label}</p>
-      <p className={`mt-1 text-xs font-semibold tabular-nums tracking-tight [overflow-wrap:anywhere] min-[360px]:text-sm ${className}`}>{value}</p>
+    <div className={`min-w-0 rounded-[13px] px-2 py-2 ${props.className}`}>
+      <p className="text-xs text-textsecondary">{props.label}</p>
+      <FitAmount value={props.value} size={15.5} className="font-semibold" />
+    </div>
+  )
+}
+
+interface SelectedCategoryProps {
+  category: CategoryTotal
+  /** null while it loads. */
+  amount: number | null
+  onClear: () => void
+}
+
+function SelectedCategory({ category, amount, onClear }: SelectedCategoryProps) {
+  return (
+    <div className="flex items-center gap-3 px-1.5 pt-0.5">
+      <IconTile icon={category.icon} color={category.color} size={48} />
+      <div className="min-w-0 flex-1">
+        <h3 className="break-words text-[13px] text-textsecondary">{displayName(category.name)}</h3>
+        <FitAmount
+          value={amount === null ? '…' : formatCurrency(amount)}
+          size={23}
+          className={`font-bold ${category.type === 'income' ? 'text-income' : ''}`}
+        />
+      </div>
+      <button
+        type="button"
+        onClick={onClear}
+        aria-label={tr('সব ক্যাটাগরি দেখুন', 'Show all categories')}
+        className={`${ICON_BUTTON} rounded-full bg-surface text-textsecondary`}
+      >
+        <X size={19} />
+      </button>
     </div>
   )
 }

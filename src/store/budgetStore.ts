@@ -93,6 +93,16 @@ function missingRecurringBudgets<T extends Budget>(
   return Array.from(latestByCategory.values())
 }
 
+/** Turns repeating off in every month that has this category's budget. The amounts stay. */
+function stopRepeating(userId: string, categoryId: string) {
+  return supabase
+    .from('budgets')
+    .update({ is_recurring: false })
+    .eq('user_id', userId)
+    .eq('category_id', categoryId)
+    .eq('is_recurring', true)
+}
+
 export const useBudgetStore = create<BudgetOverviewState>((set) => ({
   overview: [],
   isLoading: false,
@@ -247,7 +257,7 @@ export const useBudgetStore = create<BudgetOverviewState>((set) => ({
 
     const { data: existing } = await supabase
       .from('budgets')
-      .select('id')
+      .select('id, is_recurring')
       .eq('user_id', userId)
       .eq('category_id', input.category_id)
       .eq('month', month)
@@ -260,6 +270,12 @@ export const useBudgetStore = create<BudgetOverviewState>((set) => ({
         .update({ amount: input.amount, period: input.period, is_recurring: input.is_recurring })
         .eq('id', existing.id)
       if (error) return { error: error.message }
+      if (existing.is_recurring && !input.is_recurring) {
+        // Other months still marked as repeating would bring the budget back.
+        const { error: stopError } = await stopRepeating(userId, input.category_id)
+        if (stopError) return { error: stopError.message }
+      }
+      if (input.is_recurring) recurringCopies.clear()
       return { error: null }
     }
 
@@ -274,6 +290,7 @@ export const useBudgetStore = create<BudgetOverviewState>((set) => ({
     })
     if (error) return { error: error.message }
     setSkipped(skipKey(userId, input.category_id, month, year), false)
+    if (input.is_recurring) recurringCopies.clear()
     return { error: null }
   },
 
@@ -293,13 +310,7 @@ export const useBudgetStore = create<BudgetOverviewState>((set) => ({
     const userId = useAuthStore.getState().user?.id
     if (!userId) return { error: 'Not signed in' }
 
-    const { error: updateError } = await supabase
-      .from('budgets')
-      .update({ is_recurring: false })
-      .eq('user_id', userId)
-      .eq('category_id', budget.category_id)
-      .eq('period', budget.period)
-      .eq('is_recurring', true)
+    const { error: updateError } = await stopRepeating(userId, budget.category_id)
     if (updateError) return { error: updateError.message }
 
     const { error: deleteError } = await supabase.from('budgets').delete().eq('id', budget.id)

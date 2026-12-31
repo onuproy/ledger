@@ -11,6 +11,8 @@ interface CategoryState {
   transactionCounts: Record<string, number>
   /** Transactions ever recorded, by category id. */
   usageCounts: Record<string, number>
+  /** The categories loaded, but how many transactions use them is unknown. */
+  didCountFail: boolean
   isLoading: boolean
   loadError: boolean
   fetchCategories: (type?: TransactionType) => Promise<void>
@@ -23,6 +25,7 @@ export const useCategoryStore = create<CategoryState>((set, get) => ({
   categories: [],
   transactionCounts: {},
   usageCounts: {},
+  didCountFail: false,
   isLoading: false,
   loadError: false,
 
@@ -80,6 +83,7 @@ export const useCategoryStore = create<CategoryState>((set, get) => ({
       transactionCounts: counts,
       // Keep the known order if only the counting failed.
       usageCounts: rows ? usageCounts : get().usageCounts,
+      didCountFail: !rows,
       isLoading: false,
       loadError: false,
     })

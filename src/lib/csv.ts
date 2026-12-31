@@ -1,4 +1,7 @@
 import type { TransactionWithCategory } from '../types'
+import { toLatinDigits } from './i18n'
+
+const BENGALI_TYPES: Record<string, string> = { খরচ: 'expense', আয়: 'income' }
 
 const CSV_HEADER = 'Date,Type,Category,Account,Amount,Currency,Note'
 
@@ -25,7 +28,8 @@ export function buildTransactionsCsv(
     ].join(',')
   )
 
-  return [CSV_HEADER, ...rows].join('\n')
+  // Without the mark at the start, Excel shows Bengali text as garbage.
+  return '\uFEFF' + [CSV_HEADER, ...rows].join('\n')
 }
 
 export interface ParsedCsvRow {
@@ -68,26 +72,29 @@ function parseCsvLine(line: string): string[] {
   return fields
 }
 
-export function parseTransactionsCsv(text: string): ParsedCsvRow[] {
+/** `unreadable` is the number of lines without a date, type or amount. */
+export function parseTransactionsCsv(text: string): { rows: ParsedCsvRow[]; unreadable: number } {
   const lines = text.split(/\r?\n/).filter((line) => line.trim().length > 0)
-  if (lines.length === 0) return []
+  if (lines.length === 0) return { rows: [], unreadable: 0 }
 
   const dataLines = lines[0].trim().toLowerCase().startsWith('date,') ? lines.slice(1) : lines
 
-  return dataLines
+  const rows = dataLines
     .map((line) => {
       const [date, type, categoryName, accountName, amount, currency, note] = parseCsvLine(line)
       return {
-        date: (date ?? '').trim(),
-        type: (type ?? '').trim().toLowerCase(),
+        date: toLatinDigits(date ?? '').trim(),
+        type: BENGALI_TYPES[(type ?? '').trim()] ?? (type ?? '').trim().toLowerCase(),
         categoryName: (categoryName ?? '').trim(),
         accountName: (accountName ?? '').trim(),
-        amount: parseFloat(amount ?? '0'),
+        amount: parseFloat(toLatinDigits(amount ?? '0').replace(/,/g, '')),
         currency: (currency ?? '').trim(),
         note: (note ?? '').trim(),
       }
     })
     .filter((row) => row.date && (row.type === 'income' || row.type === 'expense') && row.amount > 0)
+
+  return { rows, unreadable: dataLines.length - rows.length }
 }
 
 export function downloadBlob(content: string, filename: string, mimeType: string): void {

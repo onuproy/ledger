@@ -1,6 +1,6 @@
 {
-  "name": "Ledger - Finance Tracker",
-  "short_name": "Ledger",
+  "name": "টাকাকড়ি",
+  "short_name": "টাকাকড়ি",
   "description": "Personal finance tracker — track daily expenses",
   "start_url": "/",
   "display": "standalone",

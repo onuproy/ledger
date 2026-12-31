@@ -1,6 +1,5 @@
 import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
-import { useUiStore } from './uiStore'
 import type { ProfileInput } from '../types'
 
 interface ProfileState {
@@ -64,9 +63,6 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
     }
 
     if (data) {
-      if (data.language === 'en' || data.language === 'bn') {
-        useUiStore.getState().setLanguage(data.language)
-      }
       set({
         name: data.name ?? '',
         email,

@@ -7,6 +7,8 @@ import type { Account, AccountInput } from '../types'
 interface AccountState {
   accounts: Account[]
   transactionCounts: Record<string, number>
+  /** The accounts loaded, but how many transactions use them is unknown. */
+  didCountFail: boolean
   isLoading: boolean
   loadError: boolean
   fetchAccounts: () => Promise<void>
@@ -30,6 +32,7 @@ async function clearOtherDefaults(userId: string, exceptId?: string): Promise<vo
 export const useAccountStore = create<AccountState>((set) => ({
   accounts: [],
   transactionCounts: {},
+  didCountFail: false,
   isLoading: false,
   loadError: false,
 
@@ -68,7 +71,13 @@ export const useAccountStore = create<AccountState>((set) => ({
       counts[t.account_id] = (counts[t.account_id] ?? 0) + 1
     }
 
-    set({ accounts: data, transactionCounts: counts, isLoading: false, loadError: false })
+    set({
+      accounts: data,
+      transactionCounts: counts,
+      didCountFail: !rows,
+      isLoading: false,
+      loadError: false,
+    })
   },
 
   addAccount: async (input) => {

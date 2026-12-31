@@ -1,102 +1,107 @@
 import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
-import { TransactionItem } from './TransactionItem'
-import { formatCurrency, formatGroupDate } from '../../lib/formatters'
+import { formatCount, formatCurrency, formatGroupDate } from '../../lib/formatters'
+import { displayName } from '../../lib/i18n'
+import { isTransfer } from '../../lib/transactionGroups'
 import type { CategoryGroup, DayGroup } from '../../lib/transactionGroups'
 import type { TransactionWithCategory } from '../../types'
+import { IconTile } from '../ui/IconTile'
+import { ListCard } from '../ui/ListRow'
+import { TransactionItem } from './TransactionItem'
 
 interface DayHistoryProps {
   day: DayGroup
+  /** Only one category is shown, so its transactions are listed one by one. */
+  isSingleCategory: boolean
   onOpen: (transaction: TransactionWithCategory) => void
   onDelete: (transaction: TransactionWithCategory) => void
 }
 
 /** One day's transactions, grouped by category. */
-export function DayHistory({ day, onOpen, onDelete }: DayHistoryProps) {
+export function DayHistory({ day, isSingleCategory, onOpen, onDelete }: DayHistoryProps) {
+  const item = (t: TransactionWithCategory, showCategory: boolean) => (
+    <TransactionItem
+      key={t.id}
+      transaction={t}
+      showDate={false}
+      showCategory={showCategory}
+      onClick={() => onOpen(t)}
+      onDelete={() => onDelete(t)}
+    />
+  )
+
   return (
-    <section>
-      <div className="mb-1 flex items-center justify-between gap-2 px-1">
-        <h3 className="text-sm font-medium text-textsecondary">{formatGroupDate(day.date)}</h3>
-        <div className="flex shrink-0 flex-wrap justify-end gap-x-2 whitespace-nowrap text-sm font-medium">
-          {day.expense > 0 && (
-            <span className="text-expense">-{formatCurrency(day.expense)}</span>
-          )}
-          {day.income > 0 && <span className="text-income">+{formatCurrency(day.income)}</span>}
-        </div>
+    <section className="flex flex-col gap-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className="text-[15px] font-semibold">{formatGroupDate(day.date)}</h2>
+        <p className="flex shrink-0 flex-wrap justify-end gap-x-2 whitespace-nowrap text-[13px] font-medium text-textsecondary">
+          {day.expense > 0 && <span>−{formatCurrency(day.expense)}</span>}
+          {day.income > 0 && <span>+{formatCurrency(day.income)}</span>}
+        </p>
       </div>
 
-      <div className="divide-y divide-border rounded-2xl border border-border bg-card px-4">
-        {day.categories.map((group) =>
-          group.items.length === 1 ? (
-            <TransactionItem
-              key={group.key}
-              transaction={group.items[0]}
-              categoryFirst
-              showDate={false}
-              onClick={() => onOpen(group.items[0])}
-              onDelete={() => onDelete(group.items[0])}
-            />
+      <ListCard>
+        {day.categories.flatMap((group) =>
+          isSingleCategory || group.items.length === 1 ? (
+            group.items.map((t) => item(t, !isSingleCategory))
           ) : (
-            <CategoryRow key={group.key} group={group} onOpen={onOpen} onDelete={onDelete} />
+            <CategoryRow key={group.key} group={group} renderItem={(t) => item(t, false)} />
           )
         )}
-      </div>
+      </ListCard>
     </section>
   )
 }
 
-interface CategoryRowProps extends Omit<DayHistoryProps, 'day'> {
+interface CategoryRowProps {
   group: CategoryGroup
+  renderItem: (transaction: TransactionWithCategory) => JSX.Element
 }
 
-function CategoryRow({ group, onOpen, onDelete }: CategoryRowProps) {
+/** Several transactions of one category on one day. Opens to show each of them. */
+function CategoryRow({ group, renderItem }: CategoryRowProps) {
   const [isOpen, setIsOpen] = useState(false)
   const isIncome = group.type === 'income'
   const notes = group.items
-    .map((t) => t.note)
+    .map((t) => (t.note === t.category?.name ? '' : t.note))
     .filter(Boolean)
     .join(', ')
 
   return (
     <div>
       <button
+        type="button"
         onClick={() => setIsOpen((open) => !open)}
         aria-expanded={isOpen}
-        className="flex w-full items-center gap-3 py-3 text-left"
+        className="flex min-h-[64px] w-full items-center gap-3 px-3.5 py-2.5 text-left"
       >
-        <span
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg"
-          style={{ backgroundColor: `${group.color}26` }}
-        >
-          {group.icon}
-        </span>
+        <IconTile icon={group.icon} color={group.color} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium text-textprimary">{group.name}</span>
-          <span className="block truncate text-sm text-textsecondary">
-            {group.items.length} transactions{notes && ` · ${notes}`}
+          <span className="block truncate text-[15px] font-medium">{displayName(group.name)}</span>
+          <span className="flex items-center gap-1 text-[12.5px] text-textsecondary">
+            <span className="min-w-0 truncate">
+              {formatCount(group.items.length)}
+              {notes && ` · ${notes}`}
+            </span>
+            <ChevronDown
+              size={14}
+              className={`shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+            />
           </span>
         </span>
-        <span className={`shrink-0 whitespace-nowrap font-medium ${isIncome ? 'text-income' : 'text-expense'}`}>
-          {isIncome ? '+' : '-'}
+        <span
+          className={`shrink-0 whitespace-nowrap text-[15px] font-semibold ${
+            group.items.every(isTransfer) ? '' : isIncome ? 'text-income' : 'text-expense'
+          }`}
+        >
+          {isIncome ? '+' : '−'}
           {formatCurrency(group.amount)}
         </span>
-        <ChevronDown
-          size={16}
-          className={`shrink-0 text-textsecondary transition-transform ${isOpen ? 'rotate-180' : ''}`}
-        />
       </button>
 
       {isOpen && (
-        <div className="divide-y divide-border border-t border-border pl-4">
-          {group.items.map((t) => (
-            <TransactionItem
-              key={t.id}
-              transaction={t}
-              showDate={false}
-              onClick={() => onOpen(t)}
-              onDelete={() => onDelete(t)}
-            />
-          ))}
+        <div className="ml-3.5 divide-y divide-border border-l-2 border-t border-border border-l-accent">
+          {group.items.map(renderItem)}
         </div>
       )}
     </div>

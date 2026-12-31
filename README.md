@@ -1,4 +1,4 @@
-# 💰 Ledger — Personal Finance Tracker
+# 💰 টাকাকড়ি (Takakori) — Personal Finance Tracker
 
 > Mobile-first PWA to track daily income, expenses, budgets & savings goals. Built for real everyday use — installable on Android like a native app.
 

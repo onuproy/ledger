@@ -1,6 +1,6 @@
 import type { TransactionType, TransactionWithCategory } from '../types'
 
-const TRANSFER_NAME = 'Transfer'
+export const TRANSFER_NAME = 'Transfer'
 
 /**
  * Transfers are stored as an expense plus an income of the same amount. They

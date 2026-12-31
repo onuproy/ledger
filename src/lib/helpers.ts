@@ -44,10 +44,6 @@ export function getRangeForPeriod(period: 'today' | '7d' | 'month' | 'year'): Da
   return { start: toDateOnly(start), end }
 }
 
-export function getLast7DaysRange(): DateRange {
-  return getRangeForPeriod('7d')
-}
-
 export function getRangeForAnalyticsPeriod(period: AnalyticsPeriod): DateRange {
   const now = new Date()
   const end = toDateOnly(now)

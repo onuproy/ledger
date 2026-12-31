@@ -1,7 +1,13 @@
 import { useState } from 'react'
-import { getMonthRange, toDateOnly } from '../../lib/helpers'
+import { CalendarDays } from 'lucide-react'
+import { formatDate } from '../../lib/formatters'
+import { getMonthRange, parseDateOnly, toDateOnly } from '../../lib/helpers'
+import { localDigits, tr } from '../../lib/i18n'
 import type { DateRange } from '../../types'
-import { PRIMARY_BUTTON, Sheet } from './Sheet'
+import { Calendar } from './Calendar'
+import { PickButton } from './Field'
+import { Sheet } from './Sheet'
+import { PRIMARY_BUTTON } from './styles'
 
 interface CustomRangeModalProps {
   initial: DateRange | null
@@ -9,53 +15,59 @@ interface CustomRangeModalProps {
   onClose: () => void
 }
 
-const DATE_INPUT =
-  'mt-1 min-h-[48px] w-full rounded-lg border border-border bg-surface px-4 py-3 text-textprimary'
-
 export function CustomRangeModal({ initial, onApply, onClose }: CustomRangeModalProps) {
   const now = new Date()
   const today = toDateOnly(now)
-  const [start, setStart] = useState(
-    initial?.start ?? getMonthRange(now.getMonth() + 1, now.getFullYear()).start
+  const [range, setRange] = useState<DateRange>(
+    initial ?? { start: getMonthRange(now.getMonth() + 1, now.getFullYear()).start, end: today }
   )
-  const [end, setEnd] = useState(initial?.end ?? today)
+  // Which of the two the next tap on a day sets.
+  const [active, setActive] = useState<'start' | 'end'>('start')
+
+  function handlePick(date: string) {
+    if (active === 'start') {
+      setRange(({ end }) => ({ start: date, end: end < date ? date : end }))
+      setActive('end')
+    } else if (date < range.start) {
+      setRange(({ end }) => ({ start: date, end }))
+    } else {
+      setRange(({ start }) => ({ start, end: date }))
+      setActive('start')
+    }
+  }
+
+  const days =
+    Math.round(
+      (parseDateOnly(range.end).getTime() - parseDateOnly(range.start).getTime()) / 86400000
+    ) + 1
 
   return (
     <Sheet
-      title="Choose dates"
+      title={tr('তারিখ বাছুন', 'Choose dates')}
       onClose={onClose}
       footer={
-        <button
-          disabled={!start || !end}
-          onClick={() => onApply(start <= end ? { start, end } : { start: end, end: start })}
-          className={PRIMARY_BUTTON}
-        >
-          Show these dates
+        <button type="button" onClick={() => onApply(range)} className={PRIMARY_BUTTON}>
+          {tr(`${localDigits(days)} দিনের হিসাব দেখুন`, `Show ${days} day${days === 1 ? '' : 's'}`)}
         </button>
       }
     >
-      <div className="flex flex-col gap-3">
-        <label className="text-sm text-textsecondary">
-          Start date
-          <input
-            type="date"
-            value={start}
-            onChange={(e) => setStart(e.target.value)}
-            max={today}
-            className={DATE_INPUT}
-          />
-        </label>
-        <label className="text-sm text-textsecondary">
-          End date
-          <input
-            type="date"
-            value={end}
-            onChange={(e) => setEnd(e.target.value)}
-            max={today}
-            className={DATE_INPUT}
-          />
-        </label>
+      <div className="grid shrink-0 grid-cols-2 gap-2.5">
+        <PickButton
+          label={tr('শুরু', 'From')}
+          value={formatDate(range.start)}
+          icon={CalendarDays}
+          isActive={active === 'start'}
+          onClick={() => setActive('start')}
+        />
+        <PickButton
+          label={tr('শেষ', 'To')}
+          value={formatDate(range.end)}
+          icon={CalendarDays}
+          isActive={active === 'end'}
+          onClick={() => setActive('end')}
+        />
       </div>
+      <Calendar start={range.start} end={range.end} max={today} onPick={handlePick} />
     </Sheet>
   )
 }

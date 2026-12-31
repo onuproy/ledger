@@ -1,417 +1,410 @@
 import { useEffect, useState } from 'react'
-import { ChevronLeft, ChevronRight, MoreVertical } from 'lucide-react'
-import { useBudgetStore } from '../../store/budgetStore'
-import { useAuthStore } from '../../store/authStore'
-import { RingProgress } from '../../components/charts/RingProgress'
+import { useNavigate } from 'react-router-dom'
+import { CalendarDays, LayoutGrid, Pencil, Plus, Repeat, Target } from 'lucide-react'
+import { MonthSheet } from '../../components/budget/MonthSheet'
 import { SetBudgetSheet } from '../../components/budget/SetBudgetSheet'
-import { RecurringDeleteDialog } from '../../components/budget/RecurringDeleteDialog'
-import { ActionSheet } from '../../components/ui/ActionSheet'
+import { SectionTitle, TabHeader } from '../../components/layout/Header'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { EmptyState } from '../../components/ui/EmptyState'
+import { FitAmount } from '../../components/ui/FitAmount'
+import { IconTile } from '../../components/ui/IconTile'
 import { LoadError } from '../../components/ui/LoadError'
+import { ProgressBar } from '../../components/ui/ProgressBar'
+import { ICON_BUTTON, SOFT_BUTTON } from '../../components/ui/styles'
 import { Toast, type ToastType } from '../../components/ui/Toast'
-import { formatCurrency, formatMonthYear } from '../../lib/formatters'
-import type { BudgetCategoryItem, Category } from '../../types'
+import { formatCurrency, formatMonthYear, formatPercent, monthName } from '../../lib/formatters'
+import { displayName, errorText, localDigits, tr } from '../../lib/i18n'
+import { TRANSFER_NAME } from '../../lib/transactionGroups'
+import { useAuthStore } from '../../store/authStore'
+import { useBudgetStore } from '../../store/budgetStore'
+import { useEntryStore } from '../../store/entryStore'
+import type { Budget as BudgetRow, BudgetCategoryItem } from '../../types'
 
-function shiftMonth(month: number, year: number, delta: number): { month: number; year: number } {
-  const d = new Date(year, month - 1 + delta, 1)
-  return { month: d.getMonth() + 1, year: d.getFullYear() }
-}
+const NEAR_LIMIT = 80
 
-function progressColorClass(pct: number): string {
-  if (pct >= 100) return 'bg-expense'
-  if (pct >= 80) return 'bg-amber'
-  return 'bg-accent'
-}
-
-function progressHex(pct: number): string {
-  if (pct >= 100) return '#ef4444'
-  if (pct >= 80) return '#f59e0b'
-  return '#6366f1'
-}
+const usedPercent = (spent: number, amount: number) => (amount > 0 ? (spent / amount) * 100 : 0)
 
 function daysLeftInMonth(month: number, year: number): number | null {
   const today = new Date()
   if (today.getMonth() + 1 !== month || today.getFullYear() !== year) return null
-  const daysInMonth = new Date(year, month, 0).getDate()
-  return daysInMonth - today.getDate()
+  return new Date(year, month, 0).getDate() - today.getDate()
 }
 
 export function Budget() {
+  const navigate = useNavigate()
   const now = new Date()
-  const [month, setMonth] = useState(now.getMonth() + 1)
-  const [year, setYear] = useState(now.getFullYear())
-  const [showSheet, setShowSheet] = useState(false)
-  const [presetCategoryId, setPresetCategoryId] = useState<string | undefined>(undefined)
-  const [editingItem, setEditingItem] = useState<BudgetCategoryItem | null>(null)
-  const [actionItem, setActionItem] = useState<BudgetCategoryItem | null>(null)
+  const [{ month, year }, setShown] = useState({
+    month: now.getMonth() + 1,
+    year: now.getFullYear(),
+  })
+  const [isChoosingMonth, setIsChoosingMonth] = useState(false)
+  // The category whose budget form is open.
+  const [formItem, setFormItem] = useState<BudgetCategoryItem | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<BudgetCategoryItem | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
+  // The month on screen. Another one shows the placeholder until it has loaded.
+  const [loadedMonth, setLoadedMonth] = useState<string | null>(null)
   const [retryCount, setRetryCount] = useState(0)
 
   const isAuthLoading = useAuthStore((s) => s.isLoading)
   const userId = useAuthStore((s) => s.user?.id)
+  const version = useEntryStore((s) => s.version)
 
-  const items = useBudgetStore((s) => s.items)
-  const totalBudgeted = useBudgetStore((s) => s.totalBudgeted)
-  const totalSpent = useBudgetStore((s) => s.totalSpent)
-  const screenError = useBudgetStore((s) => s.screenError)
-  const fetchBudgets = useBudgetStore((s) => s.fetchBudgets)
-  const deleteBudget = useBudgetStore((s) => s.deleteBudget)
-  const stopRecurringAndDelete = useBudgetStore((s) => s.stopRecurringAndDelete)
-  const ensureRecurringBudgets = useBudgetStore((s) => s.ensureRecurringBudgets)
+  const {
+    items,
+    totalBudgeted,
+    totalSpent,
+    screenError,
+    fetchBudgets,
+    deleteBudget,
+    stopRecurringAndDelete,
+    ensureRecurringBudgets,
+  } = useBudgetStore()
+
+  const monthKey = `${year}-${month}`
 
   useEffect(() => {
     if (isAuthLoading) return
     let isStale = false
-    setIsLoading(true)
     async function load() {
       await ensureRecurringBudgets(month, year)
       if (isStale) return
       await fetchBudgets(month, year)
-      if (!isStale) setIsLoading(false)
+      if (!isStale) setLoadedMonth(`${year}-${month}`)
     }
     load()
     return () => {
       isStale = true
     }
-  }, [isAuthLoading, userId, month, year, retryCount, fetchBudgets, ensureRecurringBudgets])
+  }, [
+    isAuthLoading,
+    userId,
+    month,
+    year,
+    retryCount,
+    version,
+    fetchBudgets,
+    ensureRecurringBudgets,
+  ])
 
-  function handlePrevMonth() {
-    const next = shiftMonth(month, year, -1)
-    setMonth(next.month)
-    setYear(next.year)
-  }
-
-  function handleNextMonth() {
-    const next = shiftMonth(month, year, 1)
-    setMonth(next.month)
-    setYear(next.year)
-  }
-
-  function handleAddBudget(category: Category) {
-    setEditingItem(null)
-    setPresetCategoryId(category.id)
-    setShowSheet(true)
-  }
-
-  function handleEditBudget(item: BudgetCategoryItem) {
-    setEditingItem(item)
-    setShowSheet(true)
-  }
-
-  async function handleConfirmDelete() {
-    if (!deleteTarget?.budget) return
+  async function handleDelete(
+    remove: (budget: BudgetRow) => Promise<{ error: string | null }>,
+    successMessage: string
+  ) {
+    if (!deleteTarget?.budget || isDeleting) return
     setIsDeleting(true)
-    const result = await deleteBudget(deleteTarget.budget)
+    const result = await remove(deleteTarget.budget)
     setIsDeleting(false)
     setDeleteTarget(null)
 
     if (result.error) {
-      setToast({ message: result.error, type: 'error' })
+      setToast({ message: errorText(result.error), type: 'error' })
       return
     }
-
+    setFormItem(null)
     fetchBudgets(month, year)
-    setToast({ message: 'Budget deleted', type: 'success' })
+    setToast({ message: successMessage, type: 'success' })
   }
 
-  async function handleStopRepeatingDelete() {
-    if (!deleteTarget?.budget) return
-    setIsDeleting(true)
-    const result = await stopRecurringAndDelete(deleteTarget.budget)
-    setIsDeleting(false)
-    setDeleteTarget(null)
+  const withBudget = items
+    .filter((i): i is BudgetCategoryItem & { budget: BudgetRow } => i.budget !== null)
+    .sort((a, b) => usedPercent(b.spent, b.budget.amount) - usedPercent(a.spent, a.budget.amount))
+  const withoutBudget = items.filter((i) => !i.budget && i.category.name !== TRANSFER_NAME)
 
-    if (result.error) {
-      setToast({ message: result.error, type: 'error' })
-      return
-    }
-
-    fetchBudgets(month, year)
-    setToast({ message: 'Recurring budget stopped and deleted', type: 'success' })
-  }
-
-  const overallPct = totalBudgeted > 0 ? Math.min((totalSpent / totalBudgeted) * 100, 100) : 0
   const remaining = totalBudgeted - totalSpent
   const daysLeft = daysLeftInMonth(month, year)
-  // Adding only offers categories without a budget, so it can't replace one by surprise.
-  const sheetCategories = items.filter((i) => editingItem || !i.budget).map((i) => i.category)
-  const canAddBudget = items.some((i) => !i.budget)
-  const budgetsNeedingAttention = items.filter(
-    (i) => i.budget && i.budget.amount > 0 && (i.spent / i.budget.amount) * 100 >= 80
-  ).length
+  const isThisYear = year === now.getFullYear()
+  const isFuture = new Date(year, month - 1, 1) > now
 
   return (
-    <div className="flex flex-col gap-4 px-4 py-4">
-      <h1 className="text-xl font-semibold text-textprimary">Budget</h1>
+    <>
+      <TabHeader
+        title={tr('বাজেট', 'Budget')}
+        actions={
+          <button
+            type="button"
+            onClick={() => setIsChoosingMonth(true)}
+            aria-label={tr(
+              `মাস বাছুন, এখন ${formatMonthYear(new Date(year, month - 1, 1))}`,
+              `Choose a month, now ${formatMonthYear(new Date(year, month - 1, 1))}`
+            )}
+            className="flex h-11 items-center gap-2 rounded-[14px] bg-card px-3.5 text-sm font-medium"
+          >
+            <CalendarDays size={18} strokeWidth={1.8} />
+            {isThisYear ? monthName(month - 1) : formatMonthYear(new Date(year, month - 1, 1))}
+          </button>
+        }
+      />
 
-      <div className="flex items-center justify-center gap-2">
-        <button
-          onClick={handlePrevMonth}
-          className="flex h-11 w-11 items-center justify-center rounded-full text-textsecondary hover:text-textprimary"
-          aria-label="Previous month"
-        >
-          <ChevronLeft size={20} />
-        </button>
-        <span className="min-w-[140px] text-center font-medium text-textprimary">
-          {formatMonthYear(new Date(year, month - 1, 1))}
-        </span>
-        <button
-          onClick={handleNextMonth}
-          className="flex h-11 w-11 items-center justify-center rounded-full text-textsecondary hover:text-textprimary"
-          aria-label="Next month"
-        >
-          <ChevronRight size={20} />
-        </button>
+      <div className="flex flex-col gap-4 px-4 pt-2">
+        {isAuthLoading || loadedMonth !== monthKey ? (
+          <div className="flex animate-pulse flex-col gap-4">
+            <div className="h-[132px] rounded-[20px] bg-card" />
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="h-[84px] rounded-[20px] bg-card" />
+            ))}
+          </div>
+        ) : screenError ? (
+          <LoadError
+            title={tr('বাজেট আনা যায়নি', "Couldn't load your budgets")}
+            onRetry={() => {
+              setLoadedMonth(null)
+              setRetryCount((c) => c + 1)
+            }}
+          />
+        ) : (
+          <>
+            {withBudget.length > 0 ? (
+              <>
+                <section className="panel flex flex-col gap-2.5 p-4">
+                  <div className="grid grid-cols-[3fr_2fr] items-end gap-3">
+                    <div className="min-w-0">
+                      <h2 className="text-[13px] text-textsecondary">
+                        {tr('বাজেটের ক্যাটাগরিতে খরচ', 'Spent in budgeted categories')}
+                      </h2>
+                      <FitAmount value={formatCurrency(totalSpent)} size={27} className="font-bold" />
+                    </div>
+                    <div className="min-w-0 text-right">
+                      <p className="text-[13px] text-textsecondary">
+                        {tr('মোট বাজেট', 'Total budget')}
+                      </p>
+                      <FitAmount
+                        value={formatCurrency(totalBudgeted)}
+                        size={17}
+                        className="font-semibold"
+                      />
+                    </div>
+                  </div>
+                  <ProgressBar
+                    percentage={usedPercent(totalSpent, totalBudgeted)}
+                    height={10}
+                    className={remaining < 0 ? 'bg-expense-bar' : 'bg-bar'}
+                  />
+                  <div className="flex justify-between gap-3 text-[13px]">
+                    <span className="text-textsecondary">
+                      {formatPercent(totalSpent, totalBudgeted)} {tr('খরচ হয়েছে', 'used')}
+                      {daysLeft !== null &&
+                        daysLeft > 0 &&
+                        ` · ${tr(`আর ${localDigits(daysLeft)} দিন`, `${daysLeft} days left`)}`}
+                    </span>
+                    <span
+                      className={`text-right font-semibold ${remaining < 0 ? 'text-expense' : 'text-income'}`}
+                    >
+                      {formatCurrency(remaining)}{' '}
+                      {remaining < 0 ? tr('বেশি', 'over') : tr('বাকি', 'left')}
+                    </span>
+                  </div>
+                </section>
+
+                <section className="flex flex-col gap-2.5">
+                  <SectionTitle title={tr('ক্যাটাগরির বাজেট', 'By category')} />
+                  {withBudget.map((item) => (
+                    <BudgetRowCard
+                      key={item.category.id}
+                      item={item}
+                      budget={item.budget}
+                      onEdit={() => setFormItem(item)}
+                    />
+                  ))}
+                </section>
+              </>
+            ) : (
+              withoutBudget.length > 0 && (
+                <EmptyState
+                  icon={Target}
+                  title={tr(
+                    `${monthName(month - 1)} মাসে কোনো বাজেট নেই`,
+                    `No budgets for ${monthName(month - 1)}`
+                  )}
+                  message={
+                    isFuture
+                      ? tr(
+                          'প্রতি মাসে চালু রাখা বাজেটগুলো মাস শুরু হলে নিজে থেকে বসবে।',
+                          'Budgets that repeat every month are added when the month starts.'
+                        )
+                      : tr(
+                          'নিচ থেকে একটা ক্যাটাগরি বেছে ঠিক করুন, কত টাকার মধ্যে রাখবেন।',
+                          'Choose a category below and set how much you want to spend.'
+                        )
+                  }
+                />
+              )
+            )}
+
+            {withoutBudget.length > 0 && (
+              <section className="flex flex-col gap-2">
+                <SectionTitle title={tr('বাজেট দেওয়া হয়নি', 'Without a budget')} />
+                <div className="flex flex-wrap gap-2">
+                  {withoutBudget.map((item) => (
+                    <button
+                      key={item.category.id}
+                      type="button"
+                      onClick={() => setFormItem(item)}
+                      aria-label={tr(
+                        `${displayName(item.category.name)}: বাজেট দিন`,
+                        `Set a budget for ${item.category.name}`
+                      )}
+                      className="flex min-h-[46px] max-w-full items-center gap-2 rounded-[15px] border border-border bg-card py-1.5 pl-2 pr-3.5 text-sm"
+                    >
+                      <IconTile icon={item.category.icon} color={item.category.color} size={30} />
+                      <span className="min-w-0 truncate">{displayName(item.category.name)}</span>
+                      <Plus size={17} className="shrink-0 text-accent" />
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {items.length === 0 && (
+              <EmptyState
+                icon={LayoutGrid}
+                title={tr('খরচের কোনো ক্যাটাগরি নেই', 'No expense categories yet')}
+                message={tr('আগে একটা ক্যাটাগরি যোগ করুন।', 'Add a category first.')}
+              >
+                <button
+                  type="button"
+                  onClick={() => navigate('/settings/categories')}
+                  className={SOFT_BUTTON}
+                >
+                  {tr('ক্যাটাগরি যোগ করুন', 'Add a category')}
+                </button>
+              </EmptyState>
+            )}
+          </>
+        )}
       </div>
 
-      {isAuthLoading || isLoading ? (
-        <>
-          <div className="h-64 animate-pulse rounded-2xl bg-card" />
-          <div className="flex flex-col gap-3">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="h-20 animate-pulse rounded-2xl bg-card" />
-            ))}
-          </div>
-        </>
-      ) : screenError ? (
-        <LoadError
-          message="Couldn't load your budgets"
-          onRetry={() => setRetryCount((c) => c + 1)}
+      {isChoosingMonth && (
+        <MonthSheet
+          month={month}
+          year={year}
+          onSelect={(nextMonth, nextYear) => setShown({ month: nextMonth, year: nextYear })}
+          onClose={() => setIsChoosingMonth(false)}
         />
-      ) : (
-        <>
-          {budgetsNeedingAttention > 0 && (
-            <div className="flex items-center gap-2 rounded-2xl border border-amber bg-amber/10 px-4 py-3">
-              <span className="text-sm font-medium text-amber">
-                ⚠️ {budgetsNeedingAttention}{' '}
-                {budgetsNeedingAttention === 1 ? 'budget needs' : 'budgets need'} attention
-              </span>
-            </div>
-          )}
-
-          <div className="flex flex-col items-center gap-4 rounded-2xl border border-border bg-card p-6">
-            <RingProgress percentage={overallPct} size={120} strokeWidth={10} color={progressHex(overallPct)}>
-              <span className="text-2xl font-bold text-textprimary">{Math.round(overallPct)}%</span>
-            </RingProgress>
-            <p className="text-sm text-textsecondary">used</p>
-
-            <div className="text-center">
-              <p className="text-sm text-textsecondary">
-                {formatCurrency(totalSpent)} spent of {formatCurrency(totalBudgeted)} budgeted
-              </p>
-              <p className={`mt-1 font-medium ${remaining >= 0 ? 'text-income' : 'text-expense'}`}>
-                {formatCurrency(remaining)} {remaining < 0 ? 'over budget' : 'remaining'}
-              </p>
-              {daysLeft !== null && (
-                <p className="mt-1 text-xs text-textsecondary">
-                  {daysLeft} day{daysLeft === 1 ? '' : 's'} left this month
-                </p>
-              )}
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-3">
-            {items.map((item) => (
-              <BudgetCategoryCard
-                key={item.category.id}
-                item={item}
-                onAddBudget={handleAddBudget}
-                onOpenActions={setActionItem}
-              />
-            ))}
-          </div>
-
-          {items.length === 0 && (
-            <p className="py-6 text-center text-sm text-textsecondary">No expense categories yet</p>
-          )}
-        </>
       )}
 
-      {!isLoading && !screenError && canAddBudget && (
-        <button
-          onClick={() => {
-            setEditingItem(null)
-            setPresetCategoryId(undefined)
-            setShowSheet(true)
-          }}
-          className="min-h-[48px] w-full rounded-lg border-2 border-dashed border-accent/50 py-3 text-sm font-medium text-accent"
-        >
-          + Set Budget
-        </button>
-      )}
-
-      {showSheet && (
+      {formItem && (
         <SetBudgetSheet
           month={month}
           year={year}
-          categories={sheetCategories}
-          initialCategoryId={editingItem?.category.id ?? presetCategoryId}
-          initialAmount={editingItem?.budget?.amount}
-          initialPeriod={editingItem?.budget?.period}
-          initialIsRecurring={editingItem?.budget?.is_recurring}
-          onClose={() => {
-            setShowSheet(false)
-            setEditingItem(null)
-          }}
+          items={formItem.budget ? [formItem] : withoutBudget}
+          initialCategoryId={formItem.category.id}
+          onClose={() => setFormItem(null)}
+          onDelete={() => setDeleteTarget(formItem)}
           onSaved={() => {
             fetchBudgets(month, year)
             setToast({
-              message: editingItem ? 'Budget updated' : 'Budget saved',
+              message: formItem.budget
+                ? tr('বাজেট বদলানো হয়েছে', 'Budget updated')
+                : tr('বাজেট সেভ হয়েছে', 'Budget saved'),
               type: 'success',
             })
           }}
         />
       )}
 
-      {actionItem && (
-        <ActionSheet
-          title={`${actionItem.category.name} budget`}
-          options={[
-            {
-              label: 'Edit',
-              onClick: () => handleEditBudget(actionItem),
-            },
-            {
-              label: 'Delete',
-              destructive: true,
-              onClick: () => setDeleteTarget(actionItem),
-            },
-          ]}
-          onClose={() => setActionItem(null)}
-        />
-      )}
-
-      {deleteTarget && deleteTarget.budget?.is_recurring && (
-        <RecurringDeleteDialog
-          categoryName={deleteTarget.category.name}
-          isDeleting={isDeleting}
-          onDeleteThisMonth={handleConfirmDelete}
-          onStopRepeating={handleStopRepeatingDelete}
-          onCancel={() => setDeleteTarget(null)}
-        />
-      )}
-
-      {deleteTarget && !deleteTarget.budget?.is_recurring && (
+      {deleteTarget && (
         <ConfirmDialog
-          title="Delete budget?"
-          message={`The budget for "${deleteTarget.category.name}" will be removed. Spending history is not affected.`}
-          confirmLabel={isDeleting ? 'Deleting…' : 'Delete'}
+          title={tr(
+            `${displayName(deleteTarget.category.name)}: বাজেট মুছবেন?`,
+            `Delete the ${deleteTarget.category.name} budget?`
+          )}
+          message={
+            deleteTarget.budget?.is_recurring
+              ? tr(
+                  'এই বাজেট প্রতি মাসে চালু থাকে। আপনার লেনদেন মুছবে না।',
+                  'This budget repeats every month. Your transactions stay.'
+                )
+              : tr('আপনার লেনদেন মুছবে না।', 'Your transactions stay.')
+          }
           isBusy={isDeleting}
-          onConfirm={handleConfirmDelete}
           onCancel={() => setDeleteTarget(null)}
+          onConfirm={() => handleDelete(deleteBudget, tr('বাজেট মোছা হয়েছে', 'Budget deleted'))}
+          {...(deleteTarget.budget?.is_recurring && {
+            icon: Repeat,
+            confirmLabel: tr('শুধু এই মাসেরটা মুছুন', 'Delete only this month'),
+            secondAction: {
+              label: tr('সব মাসের জন্য বন্ধ করুন', 'Stop it for every month'),
+              onClick: () =>
+                handleDelete(
+                  stopRecurringAndDelete,
+                  tr('বাজেট বন্ধ করা হয়েছে', 'Budget stopped')
+                ),
+            },
+          })}
         />
       )}
 
       {toast && (
         <Toast message={toast.message} type={toast.type} onDismiss={() => setToast(null)} />
       )}
-    </div>
+    </>
   )
 }
 
-interface BudgetCategoryCardProps {
+interface BudgetRowCardProps {
   item: BudgetCategoryItem
-  onAddBudget: (category: Category) => void
-  onOpenActions: (item: BudgetCategoryItem) => void
+  budget: BudgetRow
+  onEdit: () => void
 }
 
-function BudgetCategoryCard({ item, onAddBudget, onOpenActions }: BudgetCategoryCardProps) {
-  const { category, budget, spent } = item
-
-  if (!budget) {
-    return (
-      <div className="flex items-center gap-3 rounded-2xl border border-border bg-card p-4">
-        <div
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg"
-          style={{ backgroundColor: `${category.color}26` }}
-        >
-          {category.icon}
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-medium text-textprimary">{category.name}</p>
-          <p className="text-xs text-textsecondary">No budget set</p>
-        </div>
-        <button
-          onClick={() => onAddBudget(category)}
-          className="min-h-[44px] shrink-0 rounded-full border border-accent/50 px-3 text-xs font-medium text-accent"
-        >
-          Add Budget
-        </button>
-      </div>
-    )
-  }
-
-  const pct = budget.amount > 0 ? (spent / budget.amount) * 100 : 0
-  const isOverBudget = pct >= 100
-  const isNearLimit = pct >= 80 && pct < 100
+function BudgetRowCard({ item: { category, spent }, budget, onEdit }: BudgetRowCardProps) {
+  const percent = usedPercent(spent, budget.amount)
+  const isOver = spent > budget.amount
+  const isNear = !isOver && percent >= NEAR_LIMIT
+  const name = displayName(category.name)
+  const amount = formatCurrency(budget.amount)
 
   return (
-    <div
-      className={`rounded-2xl border bg-card p-4 ${
-        isOverBudget ? 'border-expense' : 'border-border'
-      }`}
-    >
-      <div className="flex items-center gap-3">
-        <div
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg"
-          style={{ backgroundColor: `${category.color}26` }}
-        >
-          {category.icon}
+    <div className="panel flex items-center gap-3 py-3 pl-3.5 pr-1.5">
+      <IconTile icon={category.icon} color={category.color} />
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+          <h3 className="min-w-0 break-words text-[15px] font-medium">{name}</h3>
+          <span
+            className={`shrink-0 text-[13.5px] font-semibold ${
+              isOver ? 'text-expense' : isNear ? 'text-warn' : ''
+            }`}
+          >
+            {formatCurrency(budget.amount - spent)}{' '}
+            {isOver ? tr('বেশি', 'over') : tr('বাকি', 'left')}
+          </span>
         </div>
-
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <p className="line-clamp-2 min-w-0 break-words font-medium leading-tight text-textprimary">
-              {category.name}
-            </p>
-            {budget.is_recurring && (
-              <span
-                className="shrink-0 text-xs"
-                role="img"
-                aria-label="Repeats every month"
-                title="Repeats every month"
-              >
-                🔁
-              </span>
-            )}
-          </div>
-          <p className="text-xs text-textsecondary">
-            {formatCurrency(spent)} / {formatCurrency(budget.amount)}
-            {budget.period === 'weekly' && ' a week'}
-          </p>
-          <div className="mt-2 h-2 w-full rounded-full bg-border">
-            <div
-              className={`h-2 rounded-full ${progressColorClass(pct)}`}
-              style={{ width: `${Math.min(pct, 100)}%` }}
-            />
-          </div>
-        </div>
-
-        <RingProgress
-          percentage={pct}
-          size={40}
-          strokeWidth={4}
-          color={progressHex(pct)}
+        <ProgressBar
+          percentage={percent}
+          className={isOver ? 'bg-expense-bar' : isNear ? 'bg-warn-bar' : 'bg-bar'}
         />
-
-        <button
-          onClick={() => onOpenActions(item)}
-          className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-textsecondary hover:bg-surface"
-          aria-label={`${category.name} budget options`}
-        >
-          <MoreVertical size={18} />
-        </button>
+        <p className="flex items-center gap-1 text-[12.5px] text-textsecondary">
+          <span className="min-w-0">
+            {budget.period === 'weekly'
+              ? tr(
+                  `সাপ্তাহিক ${amount} · মাসে খরচ ${formatCurrency(spent)}`,
+                  `${amount} a week · ${formatCurrency(spent)} in the month`
+                )
+              : tr(
+                  `${amount}-এর মধ্যে ${formatCurrency(spent)}`,
+                  `${formatCurrency(spent)} of ${amount}`
+                )}
+          </span>
+          {budget.is_recurring && (
+            <Repeat
+              size={13}
+              role="img"
+              aria-label={tr('প্রতি মাসে চালু', 'Repeats every month')}
+              className="shrink-0"
+            />
+          )}
+        </p>
       </div>
-
-      {isOverBudget && (
-        <p className="mt-2 text-xs font-medium text-expense">Over budget 🔴</p>
-      )}
-      {isNearLimit && (
-        <p className="mt-2 text-xs font-medium text-amber">⚠️ {Math.round(pct)}% used</p>
-      )}
+      <button
+        type="button"
+        onClick={onEdit}
+        aria-label={tr(`${name}: বাজেট বদলান`, `Edit the ${name} budget`)}
+        className={`${ICON_BUTTON} text-textsecondary`}
+      >
+        <Pencil size={17} strokeWidth={1.8} />
+      </button>
     </div>
   )
 }
