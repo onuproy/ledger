@@ -1,4 +1,4 @@
-import type { AnalyticsPeriod, DateRange, ExportPeriod } from '../types'
+import type { DateRange, ExportPeriod } from '../types'
 
 /** The date as YYYY-MM-DD in the device's own time zone (toISOString would give the UTC day). */
 export function toDateOnly(date: Date): string {
@@ -19,30 +19,6 @@ export function getMonthRange(month: number, year: number): DateRange {
     start: toDateOnly(new Date(year, month - 1, 1)),
     end: toDateOnly(new Date(year, month, 0)),
   }
-}
-
-export function getRangeForAnalyticsPeriod(period: AnalyticsPeriod): DateRange {
-  const now = new Date()
-  const end = toDateOnly(now)
-
-  if (period === 'week') {
-    const start = new Date(now)
-    start.setDate(start.getDate() - 6)
-    return { start: toDateOnly(start), end }
-  }
-
-  if (period === 'month') {
-    const start = new Date(now.getFullYear(), now.getMonth(), 1)
-    return { start: toDateOnly(start), end }
-  }
-
-  if (period === '3months') {
-    const start = new Date(now.getFullYear(), now.getMonth() - 2, 1)
-    return { start: toDateOnly(start), end }
-  }
-
-  const start = new Date(now.getFullYear(), 0, 1)
-  return { start: toDateOnly(start), end }
 }
 
 export function getRangeForExportPeriod(period: ExportPeriod, customRange?: DateRange): DateRange {

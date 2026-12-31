@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { CalendarDays, ReceiptText, Wallet } from 'lucide-react'
+import { ReceiptText, Wallet } from 'lucide-react'
 import { BalanceCard } from '../../components/charts/BalanceCard'
 import { BudgetAlertCard } from '../../components/charts/BudgetAlertCard'
 import { SECTION_LINK, SectionTitle } from '../../components/layout/Header'
 import { ProfileAvatar } from '../../components/settings/ProfileAvatar'
 import { TransactionItem } from '../../components/transactions/TransactionItem'
+import { ChooseDatesButton } from '../../components/ui/ChooseDatesButton'
 import { CustomRangeModal } from '../../components/ui/CustomRangeModal'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { IconTile } from '../../components/ui/IconTile'
@@ -151,21 +152,10 @@ export function Dashboard() {
                 onSelect={setPeriod}
                 hasButtonAfter
               />
-              <button
-                type="button"
+              <ChooseDatesButton
+                isSelected={period === 'custom'}
                 onClick={() => setShowCustomModal(true)}
-                aria-pressed={period === 'custom'}
-                aria-label={tr('তারিখ বাছুন', 'Choose dates')}
-                className="-my-1 flex h-11 w-11 shrink-0 items-center"
-              >
-                <span
-                  className={`flex h-9 w-full items-center justify-center rounded-xl ${
-                    period === 'custom' ? 'bg-accent text-white' : 'bg-card text-textsecondary'
-                  }`}
-                >
-                  <CalendarDays size={18} strokeWidth={1.8} />
-                </span>
-              </button>
+              />
             </div>
             {period === 'custom' && customRange && (
               <p className="mt-2 px-1 text-[13px] text-textsecondary">

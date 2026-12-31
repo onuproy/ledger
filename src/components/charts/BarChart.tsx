@@ -9,6 +9,8 @@ const BAR_AREA = 104
 // With more bars than this, amounts above every bar would overlap.
 const MAX_LABELLED = 5
 const MAX_LABEL_LENGTH = 8
+// The names of twelve months only fit side by side when they are smaller.
+const MAX_WIDE_LABELS = 7
 
 /** Bars with their amounts. Tapping one shows its amount when there is no room for all. */
 export function BarChart({ data }: BarChartProps) {
@@ -51,7 +53,7 @@ export function BarChart({ data }: BarChartProps) {
               />
             </span>
             <span
-              className={`pt-1.5 text-xs ${
+              className={`whitespace-nowrap pt-1.5 ${data.length > MAX_WIDE_LABELS ? 'text-[10px]' : 'text-xs'} ${
                 !showAll && isActive ? 'font-semibold' : 'text-textsecondary'
               }`}
             >

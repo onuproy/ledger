@@ -52,7 +52,9 @@ export function PeriodChips<T extends string>({
             type="button"
             onClick={() => onSelect(option.value)}
             aria-pressed={isSelected}
-            className={`flex h-11 min-w-[44px] items-center ${isScrollable ? 'shrink-0' : 'flex-1'}`}
+            className={`flex h-11 min-w-[44px] items-center ${
+              isScrollable ? 'shrink-0' : hasButtonAfter ? 'flex-auto' : 'flex-1'
+            }`}
           >
             {/* Looks slim, while the button around it stays tall enough for a finger. */}
             <span

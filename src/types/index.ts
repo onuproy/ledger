@@ -164,7 +164,7 @@ export interface GoalInput {
   deadline: string
 }
 
-export type AnalyticsPeriod = 'week' | 'month' | '3months' | 'year'
+export type AnalyticsPeriod = 'week' | 'month' | '3months' | 'year' | 'custom'
 
 export interface ProfileInput {
   name: string
