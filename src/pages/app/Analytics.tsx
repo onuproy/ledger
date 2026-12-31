@@ -4,34 +4,77 @@ import { BarChart } from '../../components/charts/BarChart'
 import { DonutChart } from '../../components/charts/DonutChart'
 import { Header, SectionTitle } from '../../components/layout/Header'
 import { TransactionItem } from '../../components/transactions/TransactionItem'
+import { ChooseDatesButton } from '../../components/ui/ChooseDatesButton'
+import { CustomRangeModal } from '../../components/ui/CustomRangeModal'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { FitAmount } from '../../components/ui/FitAmount'
 import { ListCard } from '../../components/ui/ListRow'
 import { LoadError } from '../../components/ui/LoadError'
 import { PeriodChips } from '../../components/ui/PeriodChips'
+import { PeriodStepper } from '../../components/ui/PeriodStepper'
 import { SegmentedControl } from '../../components/ui/SegmentedControl'
 import { formatPercent, formatSigned } from '../../lib/formatters'
 import { tr } from '../../lib/i18n'
+import { getAnalyticsWindow } from '../../lib/transactionPeriods'
 import { useAnalyticsStore } from '../../store/analyticsStore'
+import type { ChartUnit } from '../../store/analyticsStore'
 import { useAuthStore } from '../../store/authStore'
 import { useEntryStore } from '../../store/entryStore'
-import type { AnalyticsPeriod, TransactionType } from '../../types'
+import type { AnalyticsPeriod, DateRange, TransactionType } from '../../types'
 
-/** How this month's spending compares with last month's, up to the same day. */
-function comparisonText(expense: number, lastMonth: number | null): string | undefined {
-  if (!lastMonth) return undefined
-  const change = Math.round(((expense - lastMonth) / lastMonth) * 100)
-  if (change === 0) return tr('গত মাসের এই সময়ের সমান', 'Same as this time last month')
+/** How a month's spending compares with the month before. */
+function comparisonText(
+  expense: number,
+  previous: number | null,
+  isCurrent: boolean
+): string | undefined {
+  if (!previous) return undefined
+  const change = Math.round(((expense - previous) / previous) * 100)
   const percent = formatPercent(Math.abs(change), 100)
+  if (isCurrent) {
+    if (change === 0) return tr('গত মাসের এই সময়ের সমান', 'Same as this time last month')
+    return change > 0
+      ? tr(`গত মাসের এই সময়ের চেয়ে ${percent} বেশি`, `${percent} more than this time last month`)
+      : tr(`গত মাসের এই সময়ের চেয়ে ${percent} কম`, `${percent} less than this time last month`)
+  }
+  if (change === 0) return tr('আগের মাসের সমান', 'Same as the month before')
   return change > 0
-    ? tr(`গত মাসের এই সময়ের চেয়ে ${percent} বেশি`, `${percent} more than this time last month`)
-    : tr(`গত মাসের এই সময়ের চেয়ে ${percent} কম`, `${percent} less than this time last month`)
+    ? tr(`আগের মাসের চেয়ে ${percent} বেশি`, `${percent} more than the month before`)
+    : tr(`আগের মাসের চেয়ে ${percent} কম`, `${percent} less than the month before`)
+}
+
+function chartTitle(unit: ChartUnit, isExpense: boolean): string {
+  switch (unit) {
+    case 'day':
+      return isExpense
+        ? tr('কোন দিন কত খরচ', 'Spending by day')
+        : tr('কোন দিন কত আয়', 'Income by day')
+    case 'week':
+      return isExpense
+        ? tr('কোন সপ্তাহে কত খরচ', 'Spending by week')
+        : tr('কোন সপ্তাহে কত আয়', 'Income by week')
+    case 'month':
+      return isExpense
+        ? tr('কোন মাসে কত খরচ', 'Spending by month')
+        : tr('কোন মাসে কত আয়', 'Income by month')
+    case 'year':
+      return isExpense
+        ? tr('কোন বছরে কত খরচ', 'Spending by year')
+        : tr('কোন বছরে কত আয়', 'Income by year')
+  }
 }
 
 export function Analytics() {
   const [period, setPeriod] = useState<AnalyticsPeriod>('month')
   const [type, setType] = useState<TransactionType>('expense')
-  const [loadedPeriod, setLoadedPeriod] = useState<AnalyticsPeriod | null>(null)
+  const [offset, setOffset] = useState(0)
+  const [customRange, setCustomRange] = useState<DateRange | null>(null)
+  const [showCustomModal, setShowCustomModal] = useState(false)
+  const [loadedKey, setLoadedKey] = useState<string | null>(null)
+
+  const { start, end, title } = getAnalyticsWindow(period, offset, customRange)
+  // The numbers on screen belong to other dates until these are the same.
+  const windowKey = `${period}/${start}/${end}`
 
   const isAuthLoading = useAuthStore((s) => s.isLoading)
   const userId = useAuthStore((s) => s.user?.id)
@@ -40,9 +83,10 @@ export function Analytics() {
     totalIncome,
     totalExpense,
     buckets,
+    unit,
     slices,
     biggest,
-    lastMonthExpense,
+    previousMonthExpense,
     loadError,
     fetchAnalytics,
   } = useAnalyticsStore()
@@ -56,47 +100,54 @@ export function Analytics() {
     // show all-zero totals with no retry once auth actually resolves.
     if (isAuthLoading) return
     let isStale = false
-    fetchAnalytics(period).then(() => {
-      if (!isStale) setLoadedPeriod(period)
+    fetchAnalytics(period, { start, end }).then(() => {
+      if (!isStale) setLoadedKey(windowKey)
     })
     return () => {
       isStale = true
     }
-  }, [isAuthLoading, userId, period, fetchAnalytics, version, retryCount])
+  }, [isAuthLoading, userId, period, start, end, windowKey, fetchAnalytics, version, retryCount])
 
   const saved = totalIncome - totalExpense
   const isExpense = type === 'expense'
-  const chartTitles: Record<AnalyticsPeriod, string> = {
-    week: isExpense
-      ? tr('কোন দিন কত খরচ', 'Spending by day')
-      : tr('কোন দিন কত আয়', 'Income by day'),
-    month: isExpense
-      ? tr('কোন সপ্তাহে কত খরচ', 'Spending by week')
-      : tr('কোন সপ্তাহে কত আয়', 'Income by week'),
-    '3months': isExpense
-      ? tr('কোন মাসে কত খরচ', 'Spending by month')
-      : tr('কোন মাসে কত আয়', 'Income by month'),
-    year: isExpense
-      ? tr('কোন মাসে কত খরচ', 'Spending by month')
-      : tr('কোন মাসে কত আয়', 'Income by month'),
+
+  function selectPeriod(next: AnalyticsPeriod) {
+    setPeriod(next)
+    setOffset(0)
   }
 
   return (
     <>
       <Header title={tr('বিশ্লেষণ', 'Analytics')} backTo="/settings" />
       <div className="flex flex-col gap-3.5 px-4 pt-1.5">
-        <PeriodChips
-          options={[
-            { value: 'week', label: tr('৭ দিন', '7 days') },
-            { value: 'month', label: tr('মাস', 'Month') },
-            { value: '3months', label: tr('৩ মাস', '3 months') },
-            { value: 'year', label: tr('বছর', 'Year') },
-          ]}
-          value={period}
-          onSelect={setPeriod}
-        />
+        <div className="flex gap-[7px]">
+          <PeriodChips
+            options={[
+              { value: 'week', label: tr('৭ দিন', '7 days') },
+              { value: 'month', label: tr('মাস', 'Month') },
+              { value: '3months', label: tr('৩ মাস', '3 months') },
+              { value: 'year', label: tr('বছর', 'Year') },
+            ]}
+            value={period}
+            onSelect={selectPeriod}
+            hasButtonAfter
+          />
+          <ChooseDatesButton
+            isSelected={period === 'custom'}
+            onClick={() => setShowCustomModal(true)}
+          />
+        </div>
 
-        {isAuthLoading || loadedPeriod !== period ? (
+        <div className="panel rounded-2xl px-2">
+          <PeriodStepper
+            title={title}
+            canStep={period !== 'custom'}
+            isCurrent={offset === 0}
+            onStep={(by) => setOffset((o) => Math.max(0, o + by))}
+          />
+        </div>
+
+        {isAuthLoading || loadedKey !== windowKey ? (
           <div className="flex animate-pulse flex-col gap-3.5">
             <div className="h-20 rounded-2xl bg-card" />
             <div className="h-[52px] rounded-2xl bg-card" />
@@ -107,7 +158,7 @@ export function Analytics() {
           <LoadError
             title={tr('বিশ্লেষণ আনা যায়নি', "Couldn't load your analytics")}
             onRetry={() => {
-              setLoadedPeriod(null)
+              setLoadedKey(null)
               setRetryCount((c) => c + 1)
             }}
           />
@@ -131,7 +182,7 @@ export function Analytics() {
                 label={tr('মোট খরচ', 'Spent')}
                 value={formatSigned(totalExpense)}
                 className="text-expense"
-                detail={comparisonText(totalExpense, lastMonthExpense)}
+                detail={comparisonText(totalExpense, previousMonthExpense, offset === 0)}
               />
             </div>
 
@@ -158,9 +209,9 @@ export function Analytics() {
             ) : (
               <>
                 <section className="panel flex flex-col gap-2.5 px-3.5 py-3">
-                  <SectionTitle title={chartTitles[period]} />
+                  <SectionTitle title={chartTitle(unit, isExpense)} />
                   <BarChart
-                    key={`${period}-${type}`}
+                    key={`${windowKey}-${type}`}
                     data={buckets.map((b) => ({ label: b.label, value: b[type] }))}
                   />
                 </section>
@@ -195,6 +246,18 @@ export function Analytics() {
           </>
         )}
       </div>
+
+      {showCustomModal && (
+        <CustomRangeModal
+          initial={customRange}
+          onApply={(range) => {
+            setCustomRange(range)
+            selectPeriod('custom')
+            setShowCustomModal(false)
+          }}
+          onClose={() => setShowCustomModal(false)}
+        />
+      )}
     </>
   )
 }

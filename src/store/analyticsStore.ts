@@ -2,19 +2,21 @@ import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/fetchAllRows'
 import { monthNameShort, weekdayShort } from '../lib/formatters'
-import { getRangeForAnalyticsPeriod, parseDateOnly, toDateOnly } from '../lib/helpers'
+import { getMonthRange, parseDateOnly, toDateOnly } from '../lib/helpers'
 import { localDigits, tr } from '../lib/i18n'
 import { groupByCategoryKey, isTransfer } from '../lib/transactionGroups'
 import type { CategoryTotal } from '../lib/transactionGroups'
 import { useAuthStore } from './authStore'
 import { calculateIncome, calculateExpense } from './transactionStore'
-import type { AnalyticsPeriod, TransactionType, TransactionWithCategory } from '../types'
+import type { AnalyticsPeriod, DateRange, TransactionType, TransactionWithCategory } from '../types'
 
 const OTHERS_COLOR = '#6b7280'
 const MAX_SLICES = 6
 const BIGGEST_COUNT = 5
 
-/** One bar of the chart: a day, a part of the month, or a month. */
+export type ChartUnit = 'day' | 'week' | 'month' | 'year'
+
+/** One bar of the chart: a day, up to seven days, a month, or a year. */
 export interface ChartBucket {
   label: string
   income: number
@@ -29,55 +31,88 @@ interface AnalyticsState {
   buckets: ChartBucket[]
   slices: Record<TransactionType, CategorySlice[]>
   biggest: Record<TransactionType, TransactionWithCategory[]>
-  /** Spent up to the same day of last month. null for any period but the month. */
-  lastMonthExpense: number | null
+  unit: ChartUnit
+  /**
+   * Spent in the month before, up to the same day while the month is still going.
+   * null for any period but the month.
+   */
+  previousMonthExpense: number | null
   loadError: boolean
-  fetchAnalytics: (period: AnalyticsPeriod) => Promise<void>
+  fetchAnalytics: (period: AnalyticsPeriod, range: DateRange) => Promise<void>
 }
 
 const EMPTY = {
   totalIncome: 0,
   totalExpense: 0,
   buckets: [],
+  unit: 'day' as ChartUnit,
   slices: { income: [], expense: [] },
   biggest: { income: [], expense: [] },
-  lastMonthExpense: null,
+  previousMonthExpense: null,
   loadError: false,
+}
+
+function daysBetween(from: Date, to: Date): number {
+  return Math.round((to.getTime() - from.getTime()) / 86400000)
+}
+
+/** What one bar stands for, so that chosen dates never give more bars than fit. */
+function chartUnit(period: AnalyticsPeriod, range: DateRange): ChartUnit {
+  if (period === 'week') return 'day'
+  if (period === 'month') return 'week'
+  if (period !== 'custom') return 'month'
+  const start = parseDateOnly(range.start)
+  const end = parseDateOnly(range.end)
+  const days = daysBetween(start, end) + 1
+  if (days <= 7) return 'day'
+  if (days <= 31) return 'week'
+  const months =
+    (end.getFullYear() - start.getFullYear()) * 12 + end.getMonth() - start.getMonth() + 1
+  return months <= 12 ? 'month' : 'year'
 }
 
 function makeBuckets(
   transactions: TransactionWithCategory[],
-  period: AnalyticsPeriod
+  range: DateRange,
+  unit: ChartUnit
 ): ChartBucket[] {
-  const now = new Date()
+  const start = parseDateOnly(range.start)
+  const end = parseDateOnly(range.end)
   const keys: string[] = []
   const buckets: ChartBucket[] = []
   const add = (key: string, label: string) => {
     keys.push(key)
     buckets.push({ label, income: 0, expense: 0 })
   }
+  const dayAfterStart = (days: number) =>
+    new Date(start.getFullYear(), start.getMonth(), start.getDate() + days)
   let keyOf: (date: Date) => string
 
-  if (period === 'week') {
+  if (unit === 'day') {
     keyOf = toDateOnly
-    for (let i = 6; i >= 0; i--) {
-      const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i)
+    for (let day = start; day <= end; day = dayAfterStart(keys.length)) {
       add(keyOf(day), weekdayShort(day.getDay()))
     }
-  } else if (period === 'month') {
-    keyOf = (date) => String(Math.floor((date.getDate() - 1) / 7))
-    const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
-    for (let first = 1; first <= lastDay; first += 7) {
-      const last = Math.min(first + 6, lastDay)
-      add(String((first - 1) / 7), localDigits(first === last ? first : `${first}–${last}`))
+  } else if (unit === 'week') {
+    keyOf = (date) => String(Math.floor(daysBetween(start, date) / 7))
+    for (let first = start; first <= end; first = dayAfterStart(keys.length * 7)) {
+      const sixLater = dayAfterStart(keys.length * 7 + 6)
+      const last = sixLater < end ? sixLater : end
+      const from = first.getDate()
+      const to = last.getDate()
+      add(keyOf(first), localDigits(from === to ? from : `${from}–${to}`))
+    }
+  } else if (unit === 'month') {
+    keyOf = (date) => `${date.getFullYear()}-${date.getMonth()}`
+    let month = new Date(start.getFullYear(), start.getMonth(), 1)
+    while (month <= end) {
+      add(keyOf(month), monthNameShort(month.getMonth()))
+      month = new Date(month.getFullYear(), month.getMonth() + 1, 1)
     }
   } else {
-    keyOf = (date) => `${date.getFullYear()}-${date.getMonth()}`
-    // The year starts in January, like its totals.
-    const count = period === '3months' ? 3 : now.getMonth() + 1
-    for (let i = count - 1; i >= 0; i--) {
-      const month = new Date(now.getFullYear(), now.getMonth() - i, 1)
-      add(keyOf(month), monthNameShort(month.getMonth()))
+    keyOf = (date) => String(date.getFullYear())
+    for (let year = start.getFullYear(); year <= end.getFullYear(); year++) {
+      add(String(year), localDigits(year))
     }
   }
 
@@ -109,7 +144,7 @@ let latestRequest = 0
 export const useAnalyticsStore = create<AnalyticsState>((set) => ({
   ...EMPTY,
 
-  fetchAnalytics: async (period) => {
+  fetchAnalytics: async (period, range) => {
     const request = ++latestRequest
     const userId = useAuthStore.getState().user?.id
     if (!userId) {
@@ -117,11 +152,17 @@ export const useAnalyticsStore = create<AnalyticsState>((set) => ({
       return
     }
 
-    const range = getRangeForAnalyticsPeriod(period)
-    const now = new Date()
-    // The month is compared with last month, so that is loaded with it.
-    const lastMonthStart = toDateOnly(new Date(now.getFullYear(), now.getMonth() - 1, 1))
-    const start = period === 'month' ? lastMonthStart : range.start
+    // A month is compared with the one before, so that is loaded with it.
+    const monthStart = parseDateOnly(range.start)
+    const year = monthStart.getFullYear()
+    const month = monthStart.getMonth()
+    const start =
+      period === 'month' ? toDateOnly(new Date(year, month - 1, 1)) : range.start
+    const wholeMonth = getMonthRange(month + 1, year)
+    // Up to the same day while the month is going on, and all of it once it is over.
+    const lastComparedDay =
+      range.end === wholeMonth.end ? 31 : parseDateOnly(range.end).getDate()
+    const unit = chartUnit(period, range)
 
     const rows = await fetchAllRows<TransactionWithCategory>((from, to) =>
       supabase
@@ -151,16 +192,17 @@ export const useAnalyticsStore = create<AnalyticsState>((set) => ({
     set({
       totalIncome: calculateIncome(income),
       totalExpense: calculateExpense(expense),
-      buckets: makeBuckets(current, period),
+      unit,
+      buckets: makeBuckets(current, period === 'month' ? wholeMonth : range, unit),
       slices: { income: makeSlices(income), expense: makeSlices(expense) },
       biggest: { income: biggest(income), expense: biggest(expense) },
-      lastMonthExpense:
+      previousMonthExpense:
         period === 'month'
           ? calculateExpense(
               counted.filter(
                 (t) =>
                   t.date.slice(0, 10) < range.start &&
-                  parseDateOnly(t.date).getDate() <= now.getDate()
+                  parseDateOnly(t.date).getDate() <= lastComparedDay
               )
             )
           : null,

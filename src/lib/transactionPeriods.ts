@@ -1,6 +1,6 @@
-import type { DateRange, TransactionPeriod } from '../types'
+import type { AnalyticsPeriod, DateRange, TransactionPeriod } from '../types'
 import { toDateOnly } from './helpers'
-import { formatDate, formatDateRange, formatGroupDate, formatMonthYear } from './formatters'
+import { formatDate, formatDateRange, formatGroupDate, formatMonthYear, monthName } from './formatters'
 import { localDigits, tr } from './i18n'
 
 const DAY_COUNTS = { '2d': 2, '3d': 3, '4d': 4, '5d': 5, '7d': 7, '15d': 15 } as const
@@ -71,4 +71,28 @@ export function getPeriodWindow(
 
   const day = toDateOnly(addDays(today, -offset - (period === 'yesterday' ? 1 : 0)))
   return { start: day, end: day, title: formatGroupDate(day), dates: formatDate(day) }
+}
+
+/** The dates an analytics period covers, stepped back the same way. */
+export function getAnalyticsWindow(
+  period: AnalyticsPeriod,
+  offset: number,
+  customRange: DateRange | null,
+  now: Date = new Date()
+): DateRange & { title: string } {
+  if (period !== '3months') {
+    return getPeriodWindow(period === 'week' ? '7d' : period, offset, customRange, now)
+  }
+  const first = new Date(now.getFullYear(), now.getMonth() - 2 - offset * 3, 1)
+  const last = new Date(first.getFullYear(), first.getMonth() + 2, 1)
+  const end = offset === 0 ? now : new Date(last.getFullYear(), last.getMonth() + 1, 0)
+  const from =
+    first.getFullYear() === last.getFullYear()
+      ? monthName(first.getMonth())
+      : formatMonthYear(first)
+  return {
+    start: toDateOnly(first),
+    end: toDateOnly(end),
+    title: `${from} – ${formatMonthYear(last)}`,
+  }
 }
