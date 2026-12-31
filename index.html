@@ -2,13 +2,118 @@
 <html lang="bn">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
+    <link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#0f1324" />
     <title>টাকাকড়ি</title>
+
+    <!-- Loaded without holding back the first paint, so the preloader shows at once. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Anek+Bangla:wght@400;500;600;700&display=swap"
+      media="print"
+      onload="this.media = 'all'"
+    />
+
+    <!-- The chosen theme, before anything is drawn. uiStore.ts takes over once the app runs. -->
+    <script>
+      try {
+        var theme = JSON.parse(localStorage.getItem('ledger:theme')) || 'dark'
+        document.documentElement.setAttribute('data-theme', theme)
+        if (theme === 'light') {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#f4f6fb')
+        }
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'dark')
+      }
+    </script>
+    <style>
+      html {
+        background: #0f1324;
+      }
+      html[data-theme='light'] {
+        background: #f4f6fb;
+      }
+      .preloader {
+        display: flex;
+        min-height: 100vh;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 22px;
+      }
+      .preloader-icon {
+        display: flex;
+        width: 76px;
+        height: 76px;
+        align-items: center;
+        justify-content: center;
+        border-radius: 24px;
+        background: #5566ee;
+        color: #fff;
+        animation: preloader-breathe 1.4s ease-in-out infinite;
+      }
+      .preloader-track {
+        width: 76px;
+        height: 4px;
+        overflow: hidden;
+        border-radius: 4px;
+        background: #2a3150;
+      }
+      .preloader-bar {
+        width: 40%;
+        height: 100%;
+        border-radius: 4px;
+        background: #8a97ff;
+        animation: preloader-slide 1.1s ease-in-out infinite;
+      }
+      html[data-theme='light'] .preloader-icon {
+        background: #1c2657;
+      }
+      html[data-theme='light'] .preloader-track {
+        background: #dfe3f1;
+      }
+      html[data-theme='light'] .preloader-bar {
+        background: #3f4fd8;
+      }
+      @keyframes preloader-breathe {
+        50% {
+          transform: scale(0.94);
+        }
+      }
+      @keyframes preloader-slide {
+        from {
+          transform: translateX(-100%);
+        }
+        to {
+          transform: translateX(250%);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .preloader-icon,
+        .preloader-bar {
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- React replaces the preloader with the app. -->
+    <div id="root">
+      <div class="preloader" role="status" aria-label="টাকাকড়ি">
+        <span class="preloader-icon">
+          <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" />
+            <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" />
+          </svg>
+        </span>
+        <span class="preloader-track"><span class="preloader-bar" style="display: block"></span></span>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
