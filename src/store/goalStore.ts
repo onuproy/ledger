@@ -3,7 +3,8 @@ import { supabase } from '../lib/supabase'
 import { toDateOnly } from '../lib/helpers'
 import { tr } from '../lib/i18n'
 import { useAuthStore } from './authStore'
-import type { Goal, GoalInput } from '../types'
+import { useTransactionStore, type SaveResult } from './transactionStore'
+import type { Goal, GoalDeposit, GoalInput } from '../types'
 
 interface AddFundsResult {
   error: string | null
@@ -28,9 +29,20 @@ interface GoalState {
     note: string,
     accountId: string | null
   ) => Promise<AddFundsResult>
+  /** The newest deposits that can belong to this goal. null when they could not be loaded. */
+  fetchDeposits: (goal: Goal) => Promise<GoalDeposit[] | null>
+  /** Changes a deposit, its account and the goal together. An amount of 0 removes the deposit. */
+  correctDeposit: (id: string, deposit: GoalDeposit, amount: number) => Promise<SaveResult>
+  /** Changes only the goal. */
+  correctTotal: (id: string, total: number) => Promise<{ error: string | null }>
 }
 
 const SAVINGS_CATEGORY_NAME = 'Savings'
+const DEPOSITS_SHOWN = 4
+const DEPOSITS_READ = 50
+
+/** The note a deposit gets when the user writes none, in both languages. */
+const depositNotes = (goalName: string) => [`${goalName}: টাকা জমা`, `Added to ${goalName}`]
 
 async function findOrCreateSavingsCategory(userId: string): Promise<string | null> {
   const { data: existing, error: lookupError } = await supabase
@@ -150,7 +162,7 @@ export const useGoalStore = create<GoalState>((set, get) => ({
           category_id: categoryId,
           type: 'expense',
           amount,
-          note: note || tr(`${goal.name}: টাকা জমা`, `Added to ${goal.name}`),
+          note: note || tr(...(depositNotes(goal.name) as [string, string])),
           date: toDateOnly(new Date()),
           time: new Date().toTimeString().slice(0, 5),
           receipt_url: null,
@@ -198,5 +210,70 @@ export const useGoalStore = create<GoalState>((set, get) => ({
     }))
 
     return { error: null, completed }
+  },
+
+  fetchDeposits: async (goal) => {
+    const userId = useAuthStore.getState().user?.id
+    if (!userId) return null
+
+    const { data: categories, error: categoryError } = await supabase
+      .from('categories')
+      .select('id')
+      .eq('user_id', userId)
+      .eq('type', 'expense')
+      .eq('name', SAVINGS_CATEGORY_NAME)
+    if (categoryError || !categories) return null
+    if (categories.length === 0) return []
+
+    const { data, error } = await supabase
+      .from('transactions')
+      .select('id, amount, note, date')
+      .eq('user_id', userId)
+      .in(
+        'category_id',
+        categories.map((c) => c.id)
+      )
+      .order('date', { ascending: false })
+      .order('time', { ascending: false, nullsFirst: false })
+      .limit(DEPOSITS_READ)
+    if (error || !data) return null
+
+    // Deposits don't say which goal they are for, but the usual note names it.
+    const otherNotes = get()
+      .goals.filter((g) => g.id !== goal.id && g.name !== goal.name)
+      .flatMap((g) => depositNotes(g.name))
+    return data.filter((d) => !otherNotes.includes(d.note ?? '')).slice(0, DEPOSITS_SHOWN)
+  },
+
+  correctDeposit: async (id, deposit, amount) => {
+    const goal = get().goals.find((g) => g.id === id)
+    if (!goal) return { error: 'Goal not found' }
+
+    const { error } = await get().correctTotal(id, goal.current_amount - deposit.amount + amount)
+    if (error) return { error }
+
+    const { updateTransaction, deleteTransaction } = useTransactionStore.getState()
+    const result =
+      amount === 0
+        ? await deleteTransaction(deposit.id)
+        : await updateTransaction(deposit.id, { amount })
+    // The goal goes back too, so a failure changes nothing.
+    if (result.error) await get().correctTotal(id, goal.current_amount)
+    return result
+  },
+
+  correctTotal: async (id, total) => {
+    const goal = get().goals.find((g) => g.id === id)
+    if (!goal) return { error: 'Goal not found' }
+
+    const change = {
+      current_amount: Math.round(total * 100) / 100,
+      is_completed: total >= goal.target_amount,
+    }
+    const { error } = await supabase.from('goals').update(change).eq('id', id)
+    if (error) return { error: error.message }
+
+    set((state) => ({ goals: state.goals.map((g) => (g.id === id ? { ...g, ...change } : g)) }))
+    return { error: null }
   },
 }))

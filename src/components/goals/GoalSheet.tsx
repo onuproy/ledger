@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { CalendarDays } from 'lucide-react'
+import { CalendarDays, PiggyBank } from 'lucide-react'
 import { SWATCH_COLORS } from '../../constants/colors'
 import { GOAL_ICON_OPTIONS } from '../../constants/icons'
-import { formatDate } from '../../lib/formatters'
+import { formatCurrency, formatDate } from '../../lib/formatters'
 import { toDateOnly } from '../../lib/helpers'
 import { errorText, tr } from '../../lib/i18n'
 import { useGoalStore } from '../../store/goalStore'
@@ -18,9 +18,10 @@ interface GoalSheetProps {
   onClose: () => void
   onSaved: () => void
   onDelete: () => void
+  onCorrectSavings: () => void
 }
 
-export function GoalSheet({ goal, onClose, onSaved, onDelete }: GoalSheetProps) {
+export function GoalSheet({ goal, onClose, onSaved, onDelete, onCorrectSavings }: GoalSheetProps) {
   const initial = {
     name: goal?.name ?? '',
     icon: goal?.icon ?? GOAL_ICON_OPTIONS[0],
@@ -120,6 +121,17 @@ export function GoalSheet({ goal, onClose, onSaved, onDelete }: GoalSheetProps) 
           value={targetStr}
           onChange={setTargetStr}
         />
+        {goal && (
+          <PickButton
+            label={tr(
+              'এ পর্যন্ত জমেছে (ভুল হলে চাপ দিয়ে ঠিক করুন)',
+              'Saved so far (tap to correct a mistake)'
+            )}
+            value={formatCurrency(goal.current_amount)}
+            icon={PiggyBank}
+            onClick={onCorrectSavings}
+          />
+        )}
         <PickButton
           label={tr('কবের মধ্যে', 'By when?')}
           value={deadline ? formatDate(deadline, true) : tr('তারিখ বাছুন', 'Choose a date')}

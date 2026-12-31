@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { CircleCheck, Pencil, Target } from 'lucide-react'
 import { AddFundsModal } from '../../components/goals/AddFundsModal'
+import { CorrectSavingsSheet } from '../../components/goals/CorrectSavingsSheet'
 import { GoalSheet } from '../../components/goals/GoalSheet'
 import { Header } from '../../components/layout/Header'
 import { ConfettiCelebration } from '../../components/ui/ConfettiCelebration'
@@ -23,6 +24,7 @@ import type { Goal } from '../../types'
 
 export function Goals() {
   const [form, setForm] = useState<{ goal: Goal | null } | null>(null)
+  const [isCorrecting, setIsCorrecting] = useState(false)
   const [fundsTarget, setFundsTarget] = useState<Goal | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Goal | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
@@ -61,6 +63,9 @@ export function Goals() {
     setForm(null)
     setToast({ message: tr('লক্ষ্য মোছা হয়েছে', 'Goal deleted'), type: 'success' })
   }
+
+  // The newest version, as its savings can be corrected while the form is open.
+  const editedGoal = goals.find((g) => g.id === form?.goal?.id) ?? form?.goal ?? null
 
   const completedCount = goals.filter((g) => g.is_completed).length
   const sorted = [...goals].sort((a, b) => Number(a.is_completed) - Number(b.is_completed))
@@ -129,9 +134,10 @@ export function Goals() {
 
       {form && (
         <GoalSheet
-          goal={form.goal}
+          goal={editedGoal}
           onClose={() => setForm(null)}
           onDelete={() => setDeleteTarget(form.goal)}
+          onCorrectSavings={() => setIsCorrecting(true)}
           onSaved={() => {
             fetchGoals()
             setToast({
@@ -140,6 +146,29 @@ export function Goals() {
                 : tr('লক্ষ্য যোগ হয়েছে', 'Goal added'),
               type: 'success',
             })
+          }}
+        />
+      )}
+
+      {isCorrecting && editedGoal && (
+        <CorrectSavingsSheet
+          goal={editedGoal}
+          onClose={() => setIsCorrecting(false)}
+          onCorrected={(isBalanceWrong) => {
+            setIsCorrecting(false)
+            fetchGoals()
+            markChanged()
+            setToast(
+              isBalanceWrong
+                ? {
+                    message: tr(
+                      'জমা ঠিক হয়েছে, কিন্তু অ্যাকাউন্টের টাকা বদলানো যায়নি। আরও → অ্যাকাউন্ট থেকে মিলিয়ে নিন।',
+                      "Savings corrected, but the account balance wasn't. Fix it under More → Accounts."
+                    ),
+                    type: 'error',
+                  }
+                : { message: tr('জমা টাকা ঠিক হয়েছে', 'Savings corrected'), type: 'success' }
+            )
           }}
         />
       )}

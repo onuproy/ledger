@@ -154,6 +154,9 @@ export interface BudgetCategoryItem {
   spent: number
 }
 
+/** Money added to a goal, which is recorded as a Savings expense. */
+export type GoalDeposit = Pick<Transaction, 'id' | 'amount' | 'note' | 'date'>
+
 export interface GoalInput {
   name: string
   icon: string
